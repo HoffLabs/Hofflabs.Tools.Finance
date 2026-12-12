@@ -87,10 +87,10 @@ export default function InitialSyncLoader({ onSyncComplete }: InitialSyncLoaderP
 
   if (checking) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-        <div className="glass-card p-8 max-w-md w-full">
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="glass-thick rounded-2xl p-8 max-w-md w-full">
           <div className="text-center">
-            <p className="text-slate-400">Checking sync status...</p>
+            <p className="text-muted-foreground">Checking sync status...</p>
           </div>
         </div>
       </div>
@@ -99,16 +99,16 @@ export default function InitialSyncLoader({ onSyncComplete }: InitialSyncLoaderP
 
   if (error) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-        <div className="glass-card p-8 max-w-md w-full">
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="glass-thick rounded-2xl p-8 max-w-md w-full">
           <div className="text-center">
             <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-rose-500/10 mb-4">
               <svg className="h-8 w-8 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </div>
-            <h2 className="text-2xl font-bold text-slate-100 mb-2">Sync Error</h2>
-            <p className="text-slate-400 mb-6">{error}</p>
+            <h2 className="text-2xl font-bold text-foreground mb-2">Sync Error</h2>
+            <p className="text-muted-foreground mb-6">{error}</p>
             <button
               onClick={() => {
                 setError(null)
@@ -127,18 +127,18 @@ export default function InitialSyncLoader({ onSyncComplete }: InitialSyncLoaderP
   // Show manual sync prompt if accounts need initial sync
   if (needsSync && !syncing) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-        <div className="glass-card p-8 max-w-md w-full">
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="glass-thick rounded-2xl p-8 max-w-md w-full">
           <div className="text-center">
             <div className="mx-auto flex items-center justify-center h-20 w-20 rounded-full bg-emerald-500/10 mb-6">
               <svg className="h-10 w-10 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
             </div>
-            <h2 className="text-3xl font-bold text-slate-100 mb-3">
+            <h2 className="text-3xl font-bold text-foreground mb-3">
               Ready to Load Your Data
             </h2>
-            <p className="text-slate-400 mb-6">
+            <p className="text-muted-foreground mb-6">
               Click below to sync your account and load your transaction history.
             </p>
             <button
@@ -147,7 +147,7 @@ export default function InitialSyncLoader({ onSyncComplete }: InitialSyncLoaderP
             >
               Sync Now
             </button>
-            <p className="text-sm text-slate-500 mt-4">
+            <p className="text-sm text-muted-foreground/80 mt-4">
               This may take a minute for the first sync
             </p>
           </div>
@@ -157,8 +157,8 @@ export default function InitialSyncLoader({ onSyncComplete }: InitialSyncLoaderP
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-      <div className="glass-card p-8 max-w-md w-full">
+    <div className="min-h-screen flex items-center justify-center p-4">
+      <div className="glass-thick rounded-2xl p-8 max-w-md w-full">
         <div className="text-center">
           {/* Animated Icon */}
           <div className="mx-auto flex items-center justify-center h-20 w-20 rounded-full bg-emerald-500/10 mb-6">
@@ -183,29 +183,29 @@ export default function InitialSyncLoader({ onSyncComplete }: InitialSyncLoaderP
             </svg>
           </div>
 
-          <h2 className="text-3xl font-bold text-slate-100 mb-3">
+          <h2 className="text-3xl font-bold text-foreground mb-3">
             Setting Up Your Dashboard
           </h2>
           
-          <p className="text-slate-400 mb-8">
+          <p className="text-muted-foreground mb-8">
             {status}
           </p>
 
           {/* Progress Bar */}
-          <div className="w-full bg-slate-800 rounded-full h-3 mb-4 overflow-hidden">
+          <div className="w-full bg-muted rounded-full h-3 mb-4 overflow-hidden">
             <div 
               className="bg-gradient-to-r from-emerald-500 to-emerald-400 h-full rounded-full transition-all duration-500 ease-out"
               style={{ width: `${progress}%` }}
             />
           </div>
 
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-muted-foreground/80">
             {progress}% complete
           </p>
 
           {syncing && (
             <div className="mt-6 p-4 bg-emerald-500/5 rounded-lg border border-emerald-500/20">
-              <p className="text-sm text-slate-300">
+              <p className="text-sm text-foreground/90">
                 <strong className="text-emerald-400">First time setup:</strong> Loading your complete transaction history. 
                 This may take a minute.
               </p>

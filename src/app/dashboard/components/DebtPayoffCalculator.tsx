@@ -68,27 +68,27 @@ export default function DebtPayoffCalculator({
           </svg>
         </div>
         <div>
-          <h3 className="text-base font-semibold text-slate-200">Debt Freedom Calculator</h3>
-          <p className="text-xs text-slate-500">Because hope is important</p>
+          <h3 className="text-base font-semibold text-foreground">Debt Freedom Calculator</h3>
+          <p className="text-xs text-muted-foreground/80">Because hope is important</p>
         </div>
       </div>
 
       {totalDebt === 0 ? (
         <div className="text-center py-6">
           <p className="text-emerald-400 font-medium">You're debt-free!</p>
-          <p className="text-xs text-slate-500 mt-1">Keep it that way, champ.</p>
+          <p className="text-xs text-muted-foreground/80 mt-1">Keep it that way, champ.</p>
         </div>
       ) : (
         <>
           {/* Stats Row */}
           <div className="grid grid-cols-2 gap-3 mb-5">
-            <div className="bg-slate-800/50 rounded-lg p-3">
-              <p className="text-xs text-slate-500 mb-1">Total Debt</p>
+            <div className="bg-muted/50 rounded-lg p-3">
+              <p className="text-xs text-muted-foreground/80 mb-1">Total Debt</p>
               <p className="text-lg font-bold text-rose-400">{formatCurrency(totalDebt)}</p>
             </div>
             {debtToIncomeRatio && (
-              <div className="bg-slate-800/50 rounded-lg p-3">
-                <p className="text-xs text-slate-500 mb-1">Debt/Income Ratio</p>
+              <div className="bg-muted/50 rounded-lg p-3">
+                <p className="text-xs text-muted-foreground/80 mb-1">Debt/Income Ratio</p>
                 <p className="text-lg font-bold text-amber-400">{debtToIncomeRatio}x</p>
               </div>
             )}
@@ -96,11 +96,11 @@ export default function DebtPayoffCalculator({
 
           {/* Input */}
           <div className="mb-4">
-            <label htmlFor="target-reduction" className="block text-xs font-medium text-slate-400 mb-2">
+            <label htmlFor="target-reduction" className="block text-xs font-medium text-muted-foreground mb-2">
               How much can you put toward debt each month?
             </label>
             <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">$</span>
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/80">$</span>
               <input
                 type="number"
                 id="target-reduction"
@@ -113,7 +113,7 @@ export default function DebtPayoffCalculator({
               />
             </div>
             {monthlySpending > 0 && (
-              <p className="text-xs text-slate-500 mt-1.5">
+              <p className="text-xs text-muted-foreground/80 mt-1.5">
                 Your avg monthly spending: {formatCurrency(monthlySpending)}
               </p>
             )}
@@ -124,12 +124,12 @@ export default function DebtPayoffCalculator({
             <div className="space-y-4">
               <div className="bg-gradient-to-br from-emerald-600/10 to-emerald-500/5 border border-emerald-500/20 rounded-lg p-4">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm text-slate-300">Freedom in</span>
+                  <span className="text-sm text-foreground/90">Freedom in</span>
                   <span className="text-2xl font-bold text-emerald-400">
                     {monthsToPayoff} {monthsToPayoff === 1 ? 'month' : 'months'}
                   </span>
                 </div>
-                <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                <div className="w-full bg-muted rounded-full h-2 overflow-hidden">
                   <div 
                     className="h-full bg-gradient-to-r from-emerald-500 to-lime-500 transition-all duration-500"
                     style={{ width: `${getProgressPercent()}%` }}
@@ -138,12 +138,12 @@ export default function DebtPayoffCalculator({
               </div>
 
               {getRoastMessage() && (
-                <div className="text-sm text-slate-400 text-center py-2 px-3 bg-slate-800/30 rounded-lg border border-slate-700/50">
+                <div className="text-sm text-muted-foreground text-center py-2 px-3 bg-muted/30 rounded-lg border border-border/10">
                   {getRoastMessage()}
                 </div>
               )}
 
-              <div className="text-xs text-slate-500 space-y-1">
+              <div className="text-xs text-muted-foreground/80 space-y-1">
                 <p>• Paying {formatCurrency(monthlyPayment)}/month</p>
                 <p>• Total interest depends on your APR (we don't judge... much)</p>
                 <p>• This assumes you stop adding to your debt (lol good luck)</p>

@@ -9,6 +9,7 @@ import { estimateTaxes, getStateFromZip, getStateName } from '@/app/dashboard/ut
 import { DEFAULT_APP_NAME, DEFAULT_LOGO_URL } from '@/app/components/BrandingProvider'
 import Logo from '@/app/components/Logo'
 import type { PaycheckDeductions } from '@/lib/db/types'
+import { ACCOUNT_TYPE_OPTIONS, accountTypeOption } from '@/app/dashboard/utils/accountTypes'
 
 interface Account {
   id: string
@@ -30,6 +31,9 @@ export default function SettingsClient({ userId }: { userId: string }) {
   const [zipCode, setZipCode] = useState<string>('')
   const [zipCodeSaved, setZipCodeSaved] = useState<boolean>(false)
   const [accounts, setAccounts] = useState<Account[]>([])
+  const [accountOrder, setAccountOrder] = useState<string[]>([])
+  const [accountTypes, setAccountTypes] = useState<Record<string, string>>({})
+  const [draggedAccount, setDraggedAccount] = useState<string | null>(null)
   // Feature toggles
   const [showRates, setShowRates] = useState(true)
   const [showCharts, setShowCharts] = useState(true)
@@ -109,7 +113,16 @@ export default function SettingsClient({ userId }: { userId: string }) {
       const accountsResponse = await fetch('/api/accounts')
       if (accountsResponse.ok) {
         const accountsData = await accountsResponse.json()
-        setAccounts(accountsData.data?.accounts || [])
+        const fetchedAccounts: Account[] = accountsData.data?.accounts || []
+        setAccounts(fetchedAccounts)
+
+        const savedOrder: string[] = Array.isArray(prefs.accountOrder) ? prefs.accountOrder : []
+        const mergedOrder = [
+          ...savedOrder.filter(id => fetchedAccounts.some(a => a.id === id)),
+          ...fetchedAccounts.map(a => a.id).filter(id => !savedOrder.includes(id)),
+        ]
+        setAccountOrder(mergedOrder)
+        setAccountTypes(prefs.accountTypes || {})
       }
       
     } catch (err) {
@@ -450,10 +463,54 @@ export default function SettingsClient({ userId }: { userId: string }) {
     )
   }
 
+  const orderedAccounts = [...accounts].sort((a, b) => {
+    const ai = accountOrder.indexOf(a.id)
+    const bi = accountOrder.indexOf(b.id)
+    return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi)
+  })
+
+  const persistAccountOrder = (order: string[]) => {
+    setAccountOrder(order)
+    void savePreferences({ accountOrder: order })
+  }
+
+  const moveAccount = (accountId: string, direction: -1 | 1) => {
+    const order = orderedAccounts.map(a => a.id)
+    const index = order.indexOf(accountId)
+    const target = index + direction
+    if (index < 0 || target < 0 || target >= order.length) return
+    ;[order[index], order[target]] = [order[target], order[index]]
+    persistAccountOrder(order)
+  }
+
+  const dropAccount = (targetId: string) => {
+    if (!draggedAccount || draggedAccount === targetId) {
+      setDraggedAccount(null)
+      return
+    }
+    const order = orderedAccounts.map(a => a.id)
+    const from = order.indexOf(draggedAccount)
+    const to = order.indexOf(targetId)
+    if (from >= 0 && to >= 0) {
+      order.splice(to, 0, order.splice(from, 1)[0])
+      persistAccountOrder(order)
+    }
+    setDraggedAccount(null)
+  }
+
+  const changeAccountType = (accountId: string, value: string) => {
+    const next = { ...accountTypes, [accountId]: value }
+    setAccountTypes(next)
+    void savePreferences({ accountTypes: next })
+  }
+
   const handleRemoveAccount = async (accountId: string) => {
     try {
       const res = await fetch(`/api/accounts/disconnect?account_id=${accountId}`, { method: 'POST' })
-      if (res.ok) setAccounts(prev => prev.filter(a => a.id !== accountId))
+      if (res.ok) {
+        setAccounts(prev => prev.filter(a => a.id !== accountId))
+        persistAccountOrder(accountOrder.filter(id => id !== accountId))
+      }
     } catch (err) {
       console.error('Error removing account:', err)
     }
@@ -465,32 +522,119 @@ export default function SettingsClient({ userId }: { userId: string }) {
       {/* Connected Accounts */}
       <div className="glass-card p-6">
         <h2 className="text-base font-semibold text-emerald-400 mb-1">Connected Accounts</h2>
-        <p className="text-sm text-slate-500 mb-4">Link your bank accounts via Plaid so we can judge your spending in real-time.</p>
+        <p className="text-sm text-muted-foreground/80 mb-4">Link your bank accounts via Plaid so we can judge your spending in real-time.</p>
         
         {accounts.length > 0 && (
-          <div className="space-y-2 mb-4">
-            {accounts.map(account => (
-              <div key={account.id} className="flex items-center justify-between px-4 py-3 bg-slate-800/50 rounded-lg border border-slate-700/50">
-                <div className="flex items-center gap-3">
-                  <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${account.type === 'credit' ? 'bg-purple-500/20' : 'bg-blue-500/20'}`}>
-                    <span className={`font-semibold text-xs ${account.type === 'credit' ? 'text-purple-400' : 'text-blue-400'}`}>
-                      {account.name.substring(0, 2).toUpperCase()}
-                    </span>
+          <>
+            <p className="mb-2 text-[0.6875rem] text-muted-foreground/60">
+              Drag rows (or use the arrows) to set dashboard order. Change the type if Plaid guessed wrong.
+            </p>
+            <div className="space-y-2 mb-4">
+              {orderedAccounts.map((account, index) => {
+                const typeValue = accountTypes[account.id] || accountTypeOption(account)
+                const option = ACCOUNT_TYPE_OPTIONS.find(o => o.value === typeValue)
+                const effectiveType = option?.type || account.type
+                const badge = effectiveType === 'credit'
+                  ? 'bg-purple-500/20 text-purple-400'
+                  : effectiveType === 'investment'
+                    ? 'bg-indigo-500/20 text-indigo-400'
+                    : effectiveType === 'loan'
+                      ? 'bg-amber-500/20 text-amber-400'
+                      : 'bg-blue-500/20 text-blue-400'
+
+                return (
+                  <div
+                    key={account.id}
+                    draggable
+                    onDragStart={(e) => {
+                      setDraggedAccount(account.id)
+                      e.dataTransfer.effectAllowed = 'move'
+                    }}
+                    onDragEnd={() => setDraggedAccount(null)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => dropAccount(account.id)}
+                    className={`flex flex-col gap-2 px-2.5 py-2 bg-muted/30 rounded-lg border border-border/10 transition-all duration-200 sm:flex-row sm:items-center ${
+                      draggedAccount === account.id ? 'opacity-40 scale-[0.99] border-emerald-500/40' : 'hover:border-border/20'
+                    }`}
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <button
+                        type="button"
+                        className="cursor-grab active:cursor-grabbing rounded p-1 text-muted-foreground/50 transition hover:text-foreground"
+                        aria-label={`Drag ${account.name} to reorder`}
+                        title="Drag to reorder"
+                      >
+                        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                          <circle cx="9" cy="6" r="1.4" /><circle cx="15" cy="6" r="1.4" />
+                          <circle cx="9" cy="12" r="1.4" /><circle cx="15" cy="12" r="1.4" />
+                          <circle cx="9" cy="18" r="1.4" /><circle cx="15" cy="18" r="1.4" />
+                        </svg>
+                      </button>
+
+                      <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${badge}`}>
+                        <span className="text-xs font-semibold">{account.name.substring(0, 2).toUpperCase()}</span>
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-foreground">{account.name}</p>
+                        <p className="text-xs text-muted-foreground/80">•••{account.mask}</p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2">
+                      <select
+                        value={typeValue}
+                        onChange={(e) => changeAccountType(account.id, e.target.value)}
+                        className="px-2 py-1 text-[0.6875rem]"
+                        aria-label={`Account type for ${account.name}`}
+                      >
+                        {ACCOUNT_TYPE_OPTIONS.map(o => (
+                          <option key={o.value} value={o.value}>{o.label}</option>
+                        ))}
+                      </select>
+
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => moveAccount(account.id, -1)}
+                          disabled={index === 0}
+                          className="rounded p-1 text-muted-foreground/70 transition hover:bg-foreground/5 hover:text-foreground disabled:opacity-30"
+                          aria-label={`Move ${account.name} up`}
+                        >
+                          <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveAccount(account.id, 1)}
+                          disabled={index === orderedAccounts.length - 1}
+                          className="rounded p-1 text-muted-foreground/70 transition hover:bg-foreground/5 hover:text-foreground disabled:opacity-30"
+                          aria-label={`Move ${account.name} down`}
+                        >
+                          <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                          </svg>
+                        </button>
+                      </div>
+
+                      <button
+                        onClick={() => setRemoveAccountId(account.id)}
+                        className="text-xs text-muted-foreground/80 transition-colors hover:text-rose-400"
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-sm font-medium text-slate-200">{account.name}</p>
-                    <p className="text-xs text-slate-500">•••{account.mask}</p>
-                  </div>
-                </div>
-                <button onClick={() => setRemoveAccountId(account.id)} className="text-xs text-slate-500 hover:text-rose-400 transition-colors">Remove</button>
-              </div>
-            ))}
-          </div>
+                )
+              })}
+            </div>
+          </>
         )}
 
         {accounts.length === 0 && (
-          <div className="text-center py-4 mb-4 border border-dashed border-slate-700 rounded-lg">
-            <p className="text-sm text-slate-500">No accounts connected yet</p>
+          <div className="text-center py-4 mb-4 border border-dashed border-border/10 rounded-lg">
+            <p className="text-sm text-muted-foreground/80">No accounts connected yet</p>
           </div>
         )}
         
@@ -500,18 +644,18 @@ export default function SettingsClient({ userId }: { userId: string }) {
       {/* Personal & Income */}
       <div className="glass-card p-6">
         <h2 className="text-base font-semibold text-emerald-400 mb-1">Personal & Income</h2>
-        <p className="text-sm text-slate-500 mb-4">
+        <p className="text-sm text-muted-foreground/80 mb-4">
           We use this to calculate savings rate, time cost of purchases, and payday countdowns.
         </p>
 
         {/* Pay type toggle */}
-        <div className="flex gap-1 bg-slate-900 p-1 rounded-lg mb-4 w-fit">
+        <div className="flex gap-1 bg-muted/40 p-1 rounded-lg mb-4 w-fit">
           {(['salary', 'hourly'] as const).map(t => (
             <button
               key={t}
               onClick={() => setPayType(t)}
               className={`px-4 py-1.5 rounded-md text-xs font-medium transition-all capitalize ${
-                payType === t ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                payType === t ? 'bg-emerald-600 text-white' : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               {t}
@@ -523,7 +667,7 @@ export default function SettingsClient({ userId }: { userId: string }) {
           {/* Salary: yearly income */}
           {payType === 'salary' && (
             <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1.5">Annual Salary ($)</label>
+              <label className="block text-xs font-medium text-muted-foreground mb-1.5">Annual Salary ($)</label>
               <input
                 type="number"
                 value={yearlyIncome}
@@ -540,7 +684,7 @@ export default function SettingsClient({ userId }: { userId: string }) {
           {payType === 'hourly' && (
             <>
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">Hourly Rate ($)</label>
+                <label className="block text-xs font-medium text-muted-foreground mb-1.5">Hourly Rate ($)</label>
                 <input
                   type="number"
                   value={hourlyRate}
@@ -552,7 +696,7 @@ export default function SettingsClient({ userId }: { userId: string }) {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">Hours / Week</label>
+                <label className="block text-xs font-medium text-muted-foreground mb-1.5">Hours / Week</label>
                 <input
                   type="number"
                   value={hoursPerWeek}
@@ -568,7 +712,7 @@ export default function SettingsClient({ userId }: { userId: string }) {
 
           {/* Pay frequency */}
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Pay Frequency</label>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">Pay Frequency</label>
             <select
               value={payFrequency}
               onChange={(e) => setPayFrequency(e.target.value as typeof payFrequency)}
@@ -583,7 +727,7 @@ export default function SettingsClient({ userId }: { userId: string }) {
 
           {/* Annual bonus */}
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Annual Bonus ($)</label>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">Annual Bonus ($)</label>
             <input
               type="number"
               value={annualBonus}
@@ -597,7 +741,7 @@ export default function SettingsClient({ userId }: { userId: string }) {
 
           {/* Age */}
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Age</label>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">Age</label>
             <input
               type="number"
               value={age}
@@ -611,7 +755,7 @@ export default function SettingsClient({ userId }: { userId: string }) {
 
           {/* Next pay date */}
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Next Pay Date</label>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">Next Pay Date</label>
             <input
               type="date"
               value={nextPayDate}
@@ -623,40 +767,40 @@ export default function SettingsClient({ userId }: { userId: string }) {
 
         {/* Income & tax breakdown */}
         {calculatedMonthly > 0 && (
-          <div className="mb-4 rounded-lg border border-slate-700/50 overflow-hidden">
+          <div className="mb-4 rounded-lg border border-border/10 overflow-hidden">
             {/* Gross */}
-            <div className="flex items-center justify-between px-4 py-2.5 bg-slate-800/40">
-              <span className="text-xs text-slate-400">Gross Monthly</span>
-              <span className="text-sm font-bold text-slate-200">${calculatedMonthly.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <div className="flex items-center justify-between px-4 py-2.5 bg-muted/40">
+              <span className="text-xs text-muted-foreground">Gross Monthly</span>
+              <span className="text-sm font-bold text-foreground">${calculatedMonthly.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
             </div>
             {parseFloat(annualBonus) > 0 && (
-              <div className="px-4 py-1 bg-slate-800/20">
-                <p className="text-[10px] text-slate-600">Includes ${(parseFloat(annualBonus) / 12).toFixed(0)}/mo from bonus</p>
+              <div className="px-4 py-1 bg-muted/20">
+                <p className="text-[0.625rem] text-muted-foreground/60">Includes ${(parseFloat(annualBonus) / 12).toFixed(0)}/mo from bonus</p>
               </div>
             )}
             {/* Taxes */}
             {zipCode.length === 5 && (
               <>
                 <div className="flex items-center justify-between px-4 py-1.5 text-xs">
-                  <span className="text-slate-500">Federal Tax</span>
+                  <span className="text-muted-foreground/80">Federal Tax</span>
                   <span className="text-rose-400/80">-${Math.round(taxEstimate.federal / 12).toLocaleString()}</span>
                 </div>
                 {taxEstimate.stateTax > 0 && (
                   <div className="flex items-center justify-between px-4 py-1.5 text-xs">
-                    <span className="text-slate-500">State Tax{detectedState ? ` (${detectedState})` : ''}</span>
+                    <span className="text-muted-foreground/80">State Tax{detectedState ? ` (${detectedState})` : ''}</span>
                     <span className="text-rose-400/80">-${Math.round(taxEstimate.stateTax / 12).toLocaleString()}</span>
                   </div>
                 )}
                 <div className="flex items-center justify-between px-4 py-1.5 text-xs">
-                  <span className="text-slate-500">FICA (SS + Medicare)</span>
+                  <span className="text-muted-foreground/80">FICA (SS + Medicare)</span>
                   <span className="text-rose-400/80">-${Math.round(taxEstimate.fica / 12).toLocaleString()}</span>
                 </div>
               </>
             )}
             {/* Deductions */}
             {totalMonthlyDeductions > 0 && (
-              <div className="flex items-center justify-between px-4 py-1.5 text-xs border-t border-slate-700/30">
-                <span className="text-slate-500">Pre-tax Deductions</span>
+              <div className="flex items-center justify-between px-4 py-1.5 text-xs border-t border-border/10">
+                <span className="text-muted-foreground/80">Pre-tax Deductions</span>
                 <span className="text-amber-400/80">-${totalMonthlyDeductions.toLocaleString()}</span>
               </div>
             )}
@@ -664,15 +808,15 @@ export default function SettingsClient({ userId }: { userId: string }) {
             {zipCode.length === 5 && (
               <div className="flex items-center justify-between px-4 py-3 bg-emerald-500/5 border-t border-emerald-500/20">
                 <div>
-                  <span className="text-xs font-medium text-slate-300">Take-Home Pay</span>
-                  <span className="text-[10px] text-slate-600 ml-2">{(taxEstimate.effectiveRate * 100).toFixed(1)}% effective rate</span>
+                  <span className="text-xs font-medium text-foreground/90">Take-Home Pay</span>
+                  <span className="text-[0.625rem] text-muted-foreground/60 ml-2">{(taxEstimate.effectiveRate * 100).toFixed(1)}% effective rate</span>
                 </div>
                 <span className="text-lg font-bold text-emerald-400">${monthlyTakeHome > 0 ? monthlyTakeHome.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'}</span>
               </div>
             )}
             {zipCode.length !== 5 && (
-              <div className="px-4 py-2.5 bg-slate-800/20 border-t border-slate-700/30">
-                <p className="text-[10px] text-slate-500">Set your ZIP code in Location Preferences to see tax estimates</p>
+              <div className="px-4 py-2.5 bg-muted/20 border-t border-border/10">
+                <p className="text-[0.625rem] text-muted-foreground/80">Set your ZIP code in Location Preferences to see tax estimates</p>
               </div>
             )}
           </div>
@@ -690,13 +834,13 @@ export default function SettingsClient({ userId }: { userId: string }) {
       {/* Paycheck Deductions */}
       <div className="glass-card p-6">
         <h2 className="text-base font-semibold text-emerald-400 mb-1">Paycheck Deductions</h2>
-        <p className="text-sm text-slate-500 mb-4">
+        <p className="text-sm text-muted-foreground/80 mb-4">
           Pre-tax deductions that come out before your paycheck hits. We'll subtract these from your take-home estimate.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">401(k) / 403(b) ($/mo)</label>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">401(k) / 403(b) ($/mo)</label>
             <input
               type="number"
               value={deductions.retirement || ''}
@@ -708,7 +852,7 @@ export default function SettingsClient({ userId }: { userId: string }) {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Health Insurance ($/mo)</label>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">Health Insurance ($/mo)</label>
             <input
               type="number"
               value={deductions.healthInsurance || ''}
@@ -720,7 +864,7 @@ export default function SettingsClient({ userId }: { userId: string }) {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">HSA Contribution ($/mo)</label>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">HSA Contribution ($/mo)</label>
             <input
               type="number"
               value={deductions.hsa || ''}
@@ -732,7 +876,7 @@ export default function SettingsClient({ userId }: { userId: string }) {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Dental & Vision ($/mo)</label>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">Dental & Vision ($/mo)</label>
             <input
               type="number"
               value={deductions.dentalVision || ''}
@@ -744,7 +888,7 @@ export default function SettingsClient({ userId }: { userId: string }) {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Other Pre-Tax ($/mo)</label>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">Other Pre-Tax ($/mo)</label>
             <input
               type="number"
               value={deductions.otherPreTax || ''}
@@ -760,10 +904,10 @@ export default function SettingsClient({ userId }: { userId: string }) {
         {totalMonthlyDeductions > 0 && (
           <div className="mb-4 px-4 py-3 bg-amber-500/5 border border-amber-500/20 rounded-lg">
             <div className="flex items-center justify-between">
-              <span className="text-xs text-slate-400">Total Monthly Deductions</span>
+              <span className="text-xs text-muted-foreground">Total Monthly Deductions</span>
               <span className="text-lg font-bold text-amber-400">${totalMonthlyDeductions.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
             </div>
-            <p className="text-[10px] text-slate-600 mt-1">${(totalMonthlyDeductions * 12).toLocaleString()}/yr pre-tax</p>
+            <p className="text-[0.625rem] text-muted-foreground/60 mt-1">${(totalMonthlyDeductions * 12).toLocaleString()}/yr pre-tax</p>
           </div>
         )}
 
@@ -778,13 +922,13 @@ export default function SettingsClient({ userId }: { userId: string }) {
       {/* Branding */}
       <div className="glass-card p-6">
         <h2 className="text-base font-semibold text-emerald-400 mb-1">Branding</h2>
-        <p className="text-sm text-slate-500 mb-4">
+        <p className="text-sm text-muted-foreground/80 mb-4">
           Customize the app name and logo. Leave blank to use the defaults.
         </p>
 
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">App Name</label>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">App Name</label>
             <input
               type="text"
               value={brandAppName}
@@ -794,7 +938,7 @@ export default function SettingsClient({ userId }: { userId: string }) {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Logo URL</label>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">Logo URL</label>
             <input
               type="text"
               value={brandLogoUrl}
@@ -802,13 +946,13 @@ export default function SettingsClient({ userId }: { userId: string }) {
               placeholder={DEFAULT_LOGO_URL}
               className="input-dark"
             />
-            <p className="text-[10px] text-slate-600 mt-1">Enter a URL to an image, or leave as default</p>
+            <p className="text-[0.625rem] text-muted-foreground/60 mt-1">Enter a URL to an image, or leave as default</p>
           </div>
           {brandLogoUrl && (
-            <div className="flex items-center gap-3 p-3 bg-slate-800/50 rounded-lg border border-slate-700/50">
+            <div className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg border border-border/10">
               <Logo size={40} src={brandLogoUrl} />
               <div>
-                <p className="text-xs text-slate-400">Preview</p>
+                <p className="text-xs text-muted-foreground">Preview</p>
                 <p className="text-sm font-semibold text-emerald-400">{brandAppName || DEFAULT_APP_NAME}</p>
               </div>
             </div>
@@ -824,8 +968,8 @@ export default function SettingsClient({ userId }: { userId: string }) {
 
       {/* Feature Toggles */}
       <div className="glass-card p-6">
-        <h2 className="text-base font-semibold text-slate-200 mb-1">Dashboard & Navigation</h2>
-        <p className="text-sm text-slate-500 mb-5">Choose what appears in your app and navigation experience.</p>
+        <h2 className="text-base font-semibold text-foreground mb-1">Dashboard & Navigation</h2>
+        <p className="text-sm text-muted-foreground/80 mb-5">Choose what appears in your app and navigation experience.</p>
         <div className="space-y-5">
           <Toggle
             enabled={showRates}
@@ -840,9 +984,9 @@ export default function SettingsClient({ userId }: { userId: string }) {
             description="Show spending trend and category charts on dashboard"
           />
         </div>
-        <div className="mt-5 pt-5 border-t border-slate-700/50">
-          <p className="text-sm font-medium text-slate-200">Floating Navbar</p>
-          <p className="text-xs text-slate-500 mt-1">
+        <div className="mt-5 pt-5 border-t border-border/10">
+          <p className="text-sm font-medium text-foreground">Floating Navbar</p>
+          <p className="text-xs text-muted-foreground/80 mt-1">
             Drag the floating navbar anywhere on the screen. Move it near edges to snap, and drag any corner handle to resize it.
           </p>
         </div>
@@ -850,27 +994,27 @@ export default function SettingsClient({ userId }: { userId: string }) {
 
       {/* AI Categorization */}
       <div className="glass-card p-6">
-        <h2 className="text-base font-semibold text-slate-200 mb-1">AI Categorization</h2>
-        <p className="text-sm text-slate-500 mb-5">Use an LLM to automatically categorize transactions and generate spending insights.</p>
+        <h2 className="text-base font-semibold text-foreground mb-1">AI Categorization</h2>
+        <p className="text-sm text-muted-foreground/80 mb-5">Use an LLM to automatically categorize transactions and generate spending insights.</p>
         <div className="space-y-4">
           <Toggle enabled={aiEnabled} onChange={(v) => { setAiEnabled(v); savePreferences({ ai: { enabled: v, apiUrl: aiUrl, apiKey: aiKey, model: aiModel } }) }} label="Enable AI" description="Connect to a LiteLLM-compatible endpoint" />
           {aiEnabled && (
             <div className="space-y-3 pt-2">
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">API URL</label>
+                <label className="block text-xs font-medium text-muted-foreground mb-1.5">API URL</label>
                 <input type="text" value={aiUrl} onChange={e => setAiUrl(e.target.value)} className="input-dark" placeholder="https://litellm-prod.concluda.ai" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">API Key (optional)</label>
+                <label className="block text-xs font-medium text-muted-foreground mb-1.5">API Key (optional)</label>
                 <input type="password" value={aiKey} onChange={e => setAiKey(e.target.value)} className="input-dark" placeholder="sk-..." />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">Model</label>
+                <label className="block text-xs font-medium text-muted-foreground mb-1.5">Model</label>
                 <input type="text" value={aiModel} onChange={e => setAiModel(e.target.value)} className="input-dark" placeholder="gpt-4o-mini" />
               </div>
               <div className="flex gap-2 pt-1">
                 <button onClick={handleSaveAiConfig} className="btn-primary text-sm">Save</button>
-                <button onClick={handleTestAi} disabled={aiTesting} className="btn-ghost text-sm border border-slate-700">{aiTesting ? 'Testing...' : 'Test Connection'}</button>
+                <button onClick={handleTestAi} disabled={aiTesting} className="btn-ghost text-sm border border-border/10">{aiTesting ? 'Testing...' : 'Test Connection'}</button>
               </div>
               {aiTestResult && (
                 <p className={`text-xs ${aiTestResult.startsWith('✓') ? 'text-emerald-400' : 'text-rose-400'}`}>{aiTestResult}</p>
@@ -882,14 +1026,14 @@ export default function SettingsClient({ userId }: { userId: string }) {
 
       {/* Zip Code Settings */}
       <div className="glass-card p-6">
-        <h2 className="text-base font-semibold text-slate-200 mb-1">Location Preferences</h2>
-        <p className="text-sm text-slate-500 mb-4">
+        <h2 className="text-base font-semibold text-foreground mb-1">Location Preferences</h2>
+        <p className="text-sm text-muted-foreground/80 mb-4">
           Set your ZIP code to automatically see local interest rates.
         </p>
         
         <div className="flex items-end gap-3">
           <div className="flex-1 max-w-xs">
-            <label htmlFor="zipCode" className="block text-xs font-medium text-slate-400 mb-1.5">ZIP Code</label>
+            <label htmlFor="zipCode" className="block text-xs font-medium text-muted-foreground mb-1.5">ZIP Code</label>
             <input type="text" id="zipCode" value={zipCode} onChange={(e) => setZipCode(e.target.value.replace(/\D/g, '').slice(0, 5))} placeholder="90210" className="input-dark" maxLength={5} />
           </div>
           <button onClick={saveZipCode} disabled={loading || zipCode.length !== 5} className="btn-primary text-sm">{loading ? 'Saving...' : 'Save'}</button>
@@ -900,34 +1044,34 @@ export default function SettingsClient({ userId }: { userId: string }) {
 
       {/* 2FA Settings */}
       <div className="glass-card p-6">
-        <h2 className="text-base font-semibold text-slate-200 mb-4">Two-Factor Authentication</h2>
+        <h2 className="text-base font-semibold text-foreground mb-4">Two-Factor Authentication</h2>
         
         {twoFactorEnabled ? (
           <div className="space-y-4">
-            <p className="text-sm text-slate-400">Two-factor authentication is currently <span className="text-emerald-400 font-medium">enabled</span>.</p>
+            <p className="text-sm text-muted-foreground">Two-factor authentication is currently <span className="text-emerald-400 font-medium">enabled</span>.</p>
             <button onClick={disableTwoFactor} disabled={loading} className="btn-danger text-sm">{loading ? 'Processing...' : 'Disable 2FA'}</button>
           </div>
         ) : (
           <div className="space-y-4">
-            <p className="text-sm text-slate-400">Two-factor authentication is not enabled.</p>
+            <p className="text-sm text-muted-foreground">Two-factor authentication is not enabled.</p>
             <button onClick={enableTwoFactor} disabled={loading} className="btn-primary text-sm">{loading ? 'Processing...' : 'Enable 2FA'}</button>
           </div>
         )}
         
         {/* 2FA Setup */}
         {show2FASetup && (
-          <div className="mt-6 p-5 bg-slate-800/50 rounded-lg border border-slate-700/50">
-            <h3 className="text-sm font-semibold text-slate-200 mb-2">Set up Two-Factor Authentication</h3>
-            <p className="text-xs text-slate-500 mb-4">Scan this QR code with your authenticator app (Google Authenticator, Authy, etc.)</p>
+          <div className="mt-6 p-5 bg-muted/50 rounded-lg border border-border/10">
+            <h3 className="text-sm font-semibold text-foreground mb-2">Set up Two-Factor Authentication</h3>
+            <p className="text-xs text-muted-foreground/80 mb-4">Scan this QR code with your authenticator app (Google Authenticator, Authy, etc.)</p>
             
             {twoFactorQRCode && (
               <div className="mb-4"><img src={twoFactorQRCode} alt="2FA QR Code" className="w-48 h-48 mx-auto rounded-lg" /></div>
             )}
             
-            <p className="text-xs text-slate-500 mb-3">Or enter manually: <span className="font-mono text-slate-300">{twoFactorSecret}</span></p>
+            <p className="text-xs text-muted-foreground/80 mb-3">Or enter manually: <span className="font-mono text-foreground/90">{twoFactorSecret}</span></p>
             
             <div className="mt-4">
-              <label htmlFor="verification-code" className="block text-xs font-medium text-slate-400 mb-1.5">6-digit code:</label>
+              <label htmlFor="verification-code" className="block text-xs font-medium text-muted-foreground mb-1.5">6-digit code:</label>
               <input id="verification-code" type="text" value={verificationCode} onChange={(e) => setVerificationCode(e.target.value)} className="input-dark" placeholder="123456" />
             </div>
             
@@ -942,7 +1086,7 @@ export default function SettingsClient({ userId }: { userId: string }) {
       {/* Danger Zone */}
       <div className="glass-card p-6 border-rose-500/20 xl:col-span-2">
         <h2 className="text-base font-semibold text-rose-400 mb-1">Danger Zone</h2>
-        <p className="text-sm text-slate-500 mb-4">Nuke everything. Like it never happened. No take-backsies.</p>
+        <p className="text-sm text-muted-foreground/80 mb-4">Nuke everything. Like it never happened. No take-backsies.</p>
         <button onClick={() => setShowDeleteConfirm(true)} disabled={loading} className="btn-danger text-sm">{loading ? 'Processing...' : 'Delete Everything'}</button>
       </div>
 

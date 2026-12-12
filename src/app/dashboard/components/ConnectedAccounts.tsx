@@ -24,7 +24,7 @@ export default function ConnectedAccounts({
 
   return (
     <div className="glass-card p-6">
-      <h2 className="text-xl font-semibold text-slate-200 mb-4">
+      <h2 className="text-xl font-semibold text-foreground mb-4">
         Connected Accounts
       </h2>
 
@@ -63,7 +63,7 @@ export default function ConnectedAccounts({
           return (
             <div
               key={account.id}
-              className="flex items-center justify-between p-4 bg-slate-950 rounded-lg"
+              className="flex items-center justify-between p-4 bg-foreground/5 rounded-lg"
             >
               <div className="flex items-center space-x-3">
                 <div
@@ -75,8 +75,8 @@ export default function ConnectedAccounts({
                 </div>
 
                 <div>
-                  <p className="font-medium text-slate-100">{account.name}</p>
-                  <p className="text-sm text-slate-500">
+                  <p className="font-medium text-foreground">{account.name}</p>
+                  <p className="text-sm text-muted-foreground/80">
                     {accountTypeLabel} • {account.mask} • {account.currency}
                   </p>
                 </div>
@@ -84,10 +84,10 @@ export default function ConnectedAccounts({
 
               <div className="flex items-center space-x-4">
                 <div className="text-right">
-                  <p className="font-semibold text-slate-100">
+                  <p className="font-semibold text-foreground">
                     {formatCurrency(account.balance ? Number(account.balance) : 0)}
                   </p>
-                  <p className="text-sm text-slate-500">
+                  <p className="text-sm text-muted-foreground/80">
                     Available:{' '}
                     {formatCurrency(
                       account.available_balance

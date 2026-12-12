@@ -54,7 +54,7 @@ export default function AiSpendingSummary() {
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-xs font-bold text-amber-400 uppercase tracking-wider mb-1.5">🔥 Your Spending Roast</p>
-          <p className="text-sm text-slate-200 leading-relaxed">{summary}</p>
+          <p className="text-sm text-foreground leading-relaxed">{summary}</p>
         </div>
       </div>
     </div>

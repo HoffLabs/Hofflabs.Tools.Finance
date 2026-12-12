@@ -2,34 +2,199 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Glass Studio (dark graphite).
+ *
+ * Tokens follow the shadcn/ui convention so utilities like `bg-background`,
+ * `text-muted-foreground` and `border-border` resolve from these variables.
+ * Colours are OKLCH so the surfaces shift evenly. The app is dark by default;
+ * colour is reserved for meaning (positive/negative/highlight) while panels,
+ * bars and dialogs are translucent glass over a quiet canvas.
+ */
 @layer base {
   :root {
-    --bg-primary: 15 23 42;       /* slate-900 */
-    --bg-secondary: 30 41 59;     /* slate-800 */
-    --bg-tertiary: 51 65 85;      /* slate-700 */
-    --text-primary: 241 245 249;  /* slate-100 */
-    --text-secondary: 148 163 184;/* slate-400 */
-    --text-muted: 100 116 139;    /* slate-500 */
-    --accent: 16 185 129;         /* emerald-500 - money green! */
-    --positive: 16 185 129;       /* emerald-500 */
-    --negative: 244 63 94;        /* rose-500 */
-    --border: 51 65 85;           /* slate-700 */
+    --background: 0.158 0.004 265;
+    --foreground: 0.965 0.003 250;
+
+    --card: 0.198 0.005 265;
+    --card-foreground: 0.965 0.003 250;
+
+    --popover: 0.215 0.006 265;
+    --popover-foreground: 0.965 0.003 250;
+
+    --primary: 0.955 0.003 250;
+    --primary-foreground: 0.18 0.006 265;
+
+    --secondary: 0.25 0.006 265;
+    --secondary-foreground: 0.96 0.003 250;
+
+    --muted: 0.235 0.006 265;
+    --muted-foreground: 0.74 0.008 260;
+
+    --accent: 0.265 0.007 265;
+    --accent-foreground: 0.97 0.003 250;
+
+    --destructive: 0.66 0.19 22;
+    --destructive-foreground: 0.99 0 0;
+
+    /* Channels only: utilities add their own alpha (border-border/10). */
+    --border: 1 0 0;
+    --input: 1 0 0;
+    --ring: 0.76 0.11 248;
+    --highlight: 0.79 0.11 245;
+
+    --positive: 0.72 0.17 162;
+    --negative: 0.68 0.2 16;
+
+    /* Glass materials. */
+    --glass-fill: oklch(0.235 0.006 265 / 0.56);
+    --glass-fill-thick: oklch(0.215 0.006 265 / 0.84);
+    --glass-fill-thin: oklch(0.27 0.006 265 / 0.4);
+    --glass-stroke: oklch(1 0 0 / 0.09);
+    --glass-specular: oklch(1 0 0 / 0.11);
+    --glass-shade: oklch(0 0 0 / 0.2);
+    --glass-blur: 22px;
+    --glass-saturate: 1.8;
+    --glass-shadow: 0 1px 1px oklch(0 0 0 / 0.25), 0 16px 40px -16px oklch(0 0 0 / 0.6);
+    --glass-shadow-thin: 0 1px 2px oklch(0 0 0 / 0.3);
+    --glass-shadow-thick:
+      0 32px 84px -24px oklch(0 0 0 / 0.78), 0 8px 24px -10px oklch(0 0 0 / 0.5);
+    --scrim: oklch(0.08 0.004 265 / 0.55);
+
+    /* The app canvas: a still, low-key light source for the glass to pick up. */
+    --canvas-glow-a: oklch(0.3 0.04 255 / 0.55);
+    --canvas-glow-b: oklch(0.27 0.035 295 / 0.36);
+
+    --radius: 0.875rem;
+  }
+
+  html {
+    font-size: 16px;
+    color-scheme: dark;
+    scroll-behavior: smooth;
+    overscroll-behavior: none;
+  }
+
+  @media (min-width: 1024px) {
+    html {
+      font-size: 20px;
+    }
   }
 
   body {
-    @apply bg-slate-950 text-slate-100 antialiased;
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings:
+      'rlig' 1,
+      'calt' 1,
+      'cv02' 1,
+      'cv03' 1,
+      'cv04' 1,
+      'cv11' 1;
+    text-rendering: optimizeLegibility;
   }
 
-  /* Smooth scrolling */
-  html {
-    scroll-behavior: smooth;
+  :where(h1, h2, h3) {
+    letter-spacing: -0.014em;
+    text-wrap: balance;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--color-highlight, oklch(0.79 0.11 245)) 28%, transparent);
+    color: var(--color-foreground, oklch(0.965 0.003 250));
+  }
+
+  :focus-visible {
+    outline: 2px solid color-mix(in oklab, oklch(var(--ring)) 80%, transparent);
+    outline-offset: 2px;
+  }
+
+  [tabindex='-1']:focus-visible {
+    outline: none;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: color-mix(in oklab, oklch(var(--muted-foreground)) 28%, transparent);
+    border-radius: 9999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklab, oklch(var(--muted-foreground)) 50%, transparent);
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
   }
 }
 
 @layer components {
-  /* Glass card */
+  /*
+   * Glass materials.
+   *
+   * The blur sits on the element itself (cards and bars have no fixed-position
+   * descendants), with an inset specular edge so the panel reads as glass rather
+   * than a flat translucent box.
+   */
+  .glass {
+    background-color: var(--glass-fill);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    box-shadow:
+      inset 0 0 0 1px var(--glass-stroke),
+      inset 0 1px 0 0 var(--glass-specular),
+      inset 0 -1px 0 0 var(--glass-shade),
+      var(--glass-shadow);
+  }
+
   .glass-card {
-    @apply bg-slate-800/50 backdrop-blur-sm border border-slate-700/50 rounded-xl;
+    position: relative;
+    border-radius: 0.875rem;
+    background-color: var(--glass-fill);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    border: 1px solid var(--glass-stroke);
+    box-shadow:
+      inset 0 1px 0 0 var(--glass-specular),
+      inset 0 -1px 0 0 var(--glass-shade),
+      var(--glass-shadow);
+  }
+
+  .glass-thick {
+    position: relative;
+    background-color: var(--glass-fill-thick);
+    -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 1.5)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(calc(var(--glass-blur) * 1.5)) saturate(var(--glass-saturate));
+    border: 1px solid var(--glass-stroke);
+    box-shadow:
+      inset 0 1px 0 0 var(--glass-specular),
+      inset 0 -1px 0 0 var(--glass-shade),
+      var(--glass-shadow-thick);
+  }
+
+  .glass-thin {
+    position: relative;
+    background-color: var(--glass-fill-thin);
+    -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.6)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(calc(var(--glass-blur) * 0.6)) saturate(var(--glass-saturate));
+    border: 1px solid var(--glass-stroke);
+    box-shadow:
+      inset 0 1px 0 0 var(--glass-specular),
+      var(--glass-shadow-thin);
+  }
+
+  /* The app canvas: graphite with two soft glows for the glass to pick up. */
+  .app-canvas {
+    background-color: oklch(var(--background));
+    background-image:
+      radial-gradient(70rem 40rem at 8% -14%, var(--canvas-glow-a), transparent 62%),
+      radial-gradient(60rem 34rem at 92% -20%, var(--canvas-glow-b), transparent 68%);
+    padding-top: env(safe-area-inset-top);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
   }
 
   /* Hover lift effect */
@@ -42,57 +207,85 @@
 
   /* Dark input */
   .input-dark {
-    @apply w-full px-4 py-2.5 bg-slate-800 border border-slate-700 rounded-lg text-slate-100
-           placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50
-           focus:border-emerald-500 transition-all duration-200;
+    @apply w-full rounded-lg border border-border/10 bg-input/10 px-4 py-2.5 text-foreground
+           placeholder:text-muted-foreground/60 transition-all duration-200
+           focus:outline-none focus:border-ring/60 focus:ring-2 focus:ring-ring/30;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
   }
 
   /* Dark button variants */
   .btn-primary {
-    @apply px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-lg
-           transition-all duration-200 active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply rounded-lg bg-emerald-600 px-4 py-2.5 font-medium text-white shadow-lg shadow-emerald-950/30
+           transition-all duration-200 hover:bg-emerald-500 active:scale-[0.97]
+           disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-ghost {
-    @apply px-4 py-2.5 text-slate-400 hover:text-slate-100 hover:bg-slate-800 font-medium rounded-lg
-           transition-all duration-200 active:scale-[0.97];
+    @apply rounded-lg px-4 py-2.5 font-medium text-muted-foreground transition-all duration-200
+           hover:bg-foreground/5 hover:text-foreground active:scale-[0.97];
   }
   .btn-danger {
-    @apply px-4 py-2.5 bg-rose-600/10 hover:bg-rose-600/20 text-rose-400 hover:text-rose-300
-           font-medium rounded-lg border border-rose-500/20 transition-all duration-200 active:scale-[0.97];
+    @apply rounded-lg border border-rose-500/20 bg-rose-500/10 px-4 py-2.5 font-medium text-rose-400
+           transition-all duration-200 hover:bg-rose-500/20 hover:text-rose-300 active:scale-[0.97];
   }
 
   /* Dark select / dropdown */
   .select-dark {
-    @apply px-3 py-2.5 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100
-           focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500
-           transition-all duration-200 cursor-pointer;
+    @apply cursor-pointer rounded-lg border border-border/10 bg-input/10 px-3 py-2.5 text-sm text-foreground
+           transition-all duration-200 focus:outline-none focus:border-ring/60 focus:ring-2 focus:ring-ring/30;
     -webkit-appearance: none;
     -moz-appearance: none;
     appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%2394a3b8' viewBox='0 0 16 16'%3E%3Cpath d='M8 11L3 6h10l-5 5z'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%23b8bcc6' viewBox='0 0 16 16'%3E%3Cpath d='M8 11L3 6h10l-5 5z'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 0.75rem center;
     padding-right: 2rem;
   }
   .select-dark option {
-    @apply bg-slate-800 text-slate-100;
+    @apply bg-popover text-popover-foreground;
   }
 
   /* Apply dark styling to all native selects within the app */
   select {
-    @apply bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100
-           focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500
-           transition-all duration-200 cursor-pointer;
+    @apply cursor-pointer rounded-lg border border-border/10 bg-input/10 text-sm text-foreground
+           transition-all duration-200 focus:outline-none focus:border-ring/60 focus:ring-2 focus:ring-ring/30;
     -webkit-appearance: none;
     -moz-appearance: none;
     appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%2394a3b8' viewBox='0 0 16 16'%3E%3Cpath d='M8 11L3 6h10l-5 5z'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%23b8bcc6' viewBox='0 0 16 16'%3E%3Cpath d='M8 11L3 6h10l-5 5z'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 0.75rem center;
     padding-right: 2rem;
   }
   select option {
-    @apply bg-slate-800 text-slate-100;
+    @apply bg-popover text-popover-foreground;
+  }
+}
+
+/* Accessibility: glass must degrade to legible surfaces. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-fill: oklch(var(--card));
+    --glass-fill-thick: oklch(var(--popover));
+    --glass-fill-thin: oklch(var(--card));
+    --glass-blur: 0px;
+    --glass-saturate: 1;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-fill: oklch(var(--card));
+    --glass-fill-thick: oklch(var(--popover));
+    --glass-fill-thin: oklch(var(--card));
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --glass-stroke: oklch(1 0 0 / 0.3);
+    --border: 1 0 0;
+    --muted-foreground: 0.84 0.008 260;
   }
 }
 
@@ -144,7 +337,7 @@
 /* Skeleton shimmer */
 .skeleton {
   @apply rounded-lg;
-  background: linear-gradient(90deg, rgb(30 41 59) 25%, rgb(51 65 85) 50%, rgb(30 41 59) 75%);
+  background: linear-gradient(90deg, oklch(0.235 0.006 265) 25%, oklch(0.27 0.006 265) 50%, oklch(0.235 0.006 265) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
 }
@@ -159,4 +352,40 @@
   .skeleton {
     animation: none !important;
   }
+}
+
+/* Horizontal category chips expand their account grid vertically. */
+.expandable {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease,
+    visibility 0s 320ms;
+}
+.expandable[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease,
+    visibility 0s;
+}
+.expandable > .expandable-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .expandable {
+    transition: none;
+  }
+}
+
+/* Skip layout/paint for transaction rows far outside the viewport. */
+.cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
 }

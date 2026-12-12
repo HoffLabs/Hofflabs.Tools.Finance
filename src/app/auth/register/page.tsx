@@ -44,13 +44,13 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+    <div className="min-h-screen app-canvas flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md animate-fade-in-up">
         <div className="flex justify-center mb-6">
           <Logo size={64} />
         </div>
         <h2 className="text-center text-3xl font-bold text-emerald-400">Hoff Labs</h2>
-        <p className="mt-2 text-center text-sm text-slate-500">
+        <p className="mt-2 text-center text-sm text-muted-foreground/80">
           {generatedId ? 'Save your account number!' : 'Create an anonymous account. No email, no password.'}
         </p>
       </div>
@@ -66,15 +66,15 @@ export default function RegisterPage() {
                   </svg>
                 </div>
                 <div>
-                  <h3 className="text-lg font-semibold text-slate-200">Private by design</h3>
-                  <p className="text-sm text-slate-500 mt-2 leading-relaxed">
+                  <h3 className="text-lg font-semibold text-foreground">Private by design</h3>
+                  <p className="text-sm text-muted-foreground/80 mt-2 leading-relaxed">
                     We'll generate a unique 16-digit account number. No email, no password, no personal data.
                     Your number is hashed on our servers — even we can't read it.
                   </p>
                 </div>
               </div>
 
-              <div className="space-y-2 text-xs text-slate-600">
+              <div className="space-y-2 text-xs text-muted-foreground/60">
                 <div className="flex items-center gap-2">
                   <svg className="w-4 h-4 text-emerald-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
@@ -109,7 +109,7 @@ export default function RegisterPage() {
                 {loading ? 'Generating...' : 'Generate My Account'}
               </button>
 
-              <p className="text-center text-xs text-slate-600">
+              <p className="text-center text-xs text-muted-foreground/60">
                 Already have an account?{' '}
                 <Link href="/auth/login" className="text-emerald-400 hover:text-emerald-300">
                   Sign in
@@ -124,11 +124,11 @@ export default function RegisterPage() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                   </svg>
                 </div>
-                <h3 className="text-lg font-semibold text-slate-200">Account Created!</h3>
+                <h3 className="text-lg font-semibold text-foreground">Account Created!</h3>
               </div>
 
-              <div className="bg-slate-900 rounded-xl p-6 text-center border border-slate-700">
-                <p className="text-xs text-slate-500 uppercase tracking-wider mb-3">Your Account Number</p>
+              <div className="glass-thin rounded-xl p-6 text-center">
+                <p className="text-xs text-muted-foreground/80 uppercase tracking-wider mb-3">Your Account Number</p>
                 <p className="text-3xl font-mono font-bold text-emerald-400 tracking-widest">
                   {formatNumber(generatedId)}
                 </p>
@@ -136,7 +136,7 @@ export default function RegisterPage() {
 
               <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-4">
                 <p className="text-sm text-amber-400 font-medium">Save this number now!</p>
-                <p className="text-xs text-slate-500 mt-1">
+                <p className="text-xs text-muted-foreground/80 mt-1">
                   This is the only time you'll see your full account number. We don't store it — only a one-way hash.
                   If you lose it, you'll need to create a new account.
                 </p>
@@ -147,7 +147,7 @@ export default function RegisterPage() {
                 className={`w-full py-3 rounded-lg text-sm font-medium transition-all border ${
                   copied
                     ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
-                    : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-600'
+                    : 'bg-muted border-border/10 text-foreground/90 hover:border-border/10'
                 }`}
               >
                 {copied ? 'Copied to clipboard!' : 'Copy Account Number'}

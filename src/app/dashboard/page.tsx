@@ -27,8 +27,8 @@ export default async function DashboardPage({ searchParams }: {
         {/* Sidebar */}
         {/* <div className="w-full md:w-80">
           <div className="glass-card p-6">
-            <h2 className="text-xl font-semibold text-slate-200 mb-4">Connect Bank Account</h2>
-            <p className="text-slate-400 mb-4">Securely connect your bank account to start tracking your finances.</p>
+            <h2 className="text-xl font-semibold text-foreground mb-4">Connect Bank Account</h2>
+            <p className="text-muted-foreground mb-4">Securely connect your bank account to start tracking your finances.</p>
             <PlaidLinkButton />
           </div>
         </div> */}

@@ -1,50 +1,64 @@
 import { NextResponse } from 'next/server'
 import { getCurrentUserId } from '@/lib/auth/utils'
 import { getDb, sqlPlaceholders } from '@/lib/db/client'
+import { autoCategorize } from '@/lib/utils/autoCategorizer'
 import type { Transaction, BankAccount } from '@/lib/db/types'
+
+const SORT_ORDER: Record<string, string> = {
+  date_desc: 'date DESC, id DESC',
+  date_asc: 'date ASC, id ASC',
+  amount_desc: 'ABS(amount) DESC, date DESC',
+  amount_asc: 'ABS(amount) ASC, date ASC',
+  merchant_asc: 'name COLLATE NOCASE ASC, date DESC',
+  merchant_desc: 'name COLLATE NOCASE DESC, date DESC',
+}
 
 export async function GET(request: Request) {
   try {
     const userId = await getCurrentUserId()
-    
+
     if (!userId) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized' },
         { status: 401 }
       )
     }
-    
+
     const { searchParams } = new URL(request.url)
     const accountIds = searchParams.getAll('account_id')
+    const categories = searchParams.getAll('category')
     const startDate = searchParams.get('start_date')
     const endDate = searchParams.get('end_date')
+    const query = searchParams.get('q')?.trim()
+    const minAmount = searchParams.get('min_amount')
+    const maxAmount = searchParams.get('max_amount')
+    const type = searchParams.get('type')
+    const sort = searchParams.get('sort') || 'date_desc'
     const limitParam = searchParams.get('limit')
     const offsetParam = searchParams.get('offset')
     const limit = limitParam ? parseInt(limitParam) : 50
     const offset = offsetParam ? parseInt(offsetParam) : 0
-    
+
     const db = await getDb()
-    
-    // Get user's accounts
+
     const userAccounts = await db.prepare(
       'SELECT id, name, mask, type FROM bank_accounts WHERE user_id = ?'
     ).bind(userId).all<BankAccount>()
-    
-    const userAccountIds = userAccounts.results.map((acc: any) => acc.id)
-    const accountMap = new Map<string, BankAccount>(userAccounts.results.map((acc: any) => [acc.id, acc]))
-    
+
+    const userAccountIds = userAccounts.results.map(account => account.id)
+    const accountMap = new Map<string, BankAccount>(userAccounts.results.map(account => [account.id, account]))
+
     if (userAccountIds.length === 0) {
       return NextResponse.json({
         success: true,
         data: { transactions: [], count: 0, total: 0, offset, limit, hasMore: false },
       }, { status: 200 })
     }
-    
-    // Build query
+
     const filterAccountIds = accountIds.length > 0 ? accountIds : userAccountIds
     const conditions: string[] = [`account_id IN (${sqlPlaceholders(filterAccountIds.length)})`]
-    const params: any[] = [...filterAccountIds]
-    
+    const params: Array<string | number> = [...filterAccountIds]
+
     if (startDate) {
       conditions.push('date >= ?')
       params.push(startDate)
@@ -53,34 +67,75 @@ export async function GET(request: Request) {
       conditions.push('date <= ?')
       params.push(endDate)
     }
-    
+    if (query) {
+      conditions.push('name LIKE ?')
+      params.push(`%${query}%`)
+    }
+    if (minAmount) {
+      conditions.push('ABS(amount) >= ?')
+      params.push(Number(minAmount))
+    }
+    if (maxAmount) {
+      conditions.push('ABS(amount) <= ?')
+      params.push(Number(maxAmount))
+    }
+    if (type === 'spending') {
+      conditions.push('amount > 0')
+    } else if (type === 'income') {
+      conditions.push('amount < 0')
+    }
+
     const where = conditions.join(' AND ')
-    
-    // Get total count
-    const countResult = await db.prepare(
-      `SELECT COUNT(*) as count FROM transactions WHERE ${where}`
-    ).bind(...params).first<{ count: number }>()
-    const totalCount = countResult?.count || 0
-    
-    // Get transactions with pagination
-    const transactions = await db.prepare(
-      `SELECT * FROM transactions WHERE ${where} ORDER BY date DESC LIMIT ? OFFSET ?`
-    ).bind(...params, limit, offset).all<Transaction>()
-    
-    const transformedTransactions = transactions.results.map((txn: any) => {
-      const account = accountMap.get(txn.account_id)
+    const orderBy = SORT_ORDER[sort] || SORT_ORDER.date_desc
+
+    let rows: Transaction[]
+    let totalCount: number
+
+    if (categories.length > 0) {
+      const allRows = await db.prepare(
+        `SELECT * FROM transactions WHERE ${where} ORDER BY ${orderBy}`
+      ).bind(...params).all<Transaction>()
+
+      const overrides = await db.prepare(
+        'SELECT merchant_name, category FROM merchant_categories WHERE user_id = ?'
+      ).bind(userId).all<{ merchant_name: string; category: string }>()
+
+      const overrideMap = new Map<string, string>(
+        overrides.results.map(override => [override.merchant_name, override.category]),
+      )
+      const categorySet = new Set(categories)
+      const filtered = allRows.results.filter(transaction =>
+        categorySet.has(autoCategorize(transaction.name || 'Unknown', overrideMap)),
+      )
+
+      totalCount = filtered.length
+      rows = filtered.slice(offset, offset + limit)
+    } else {
+      const countResult = await db.prepare(
+        `SELECT COUNT(*) as count FROM transactions WHERE ${where}`
+      ).bind(...params).first<{ count: number }>()
+      totalCount = countResult?.count || 0
+
+      const transactions = await db.prepare(
+        `SELECT * FROM transactions WHERE ${where} ORDER BY ${orderBy} LIMIT ? OFFSET ?`
+      ).bind(...params, limit, offset).all<Transaction>()
+      rows = transactions.results
+    }
+
+    const transformedTransactions = rows.map(transaction => {
+      const account = accountMap.get(transaction.account_id)
       return {
-        id: txn.id,
-        account_id: txn.account_id,
-        plaid_transaction_id: txn.plaid_transaction_id,
-        name: txn.name,
-        amount: txn.amount,
-        currency: txn.currency,
-        category: txn.category,
-        date: txn.date,
-        pending: !!txn.pending,
-        created_at: txn.created_at,
-        updated_at: txn.updated_at,
+        id: transaction.id,
+        account_id: transaction.account_id,
+        plaid_transaction_id: transaction.plaid_transaction_id,
+        name: transaction.name,
+        amount: transaction.amount,
+        currency: transaction.currency,
+        category: transaction.category,
+        date: transaction.date,
+        pending: !!transaction.pending,
+        created_at: transaction.created_at,
+        updated_at: transaction.updated_at,
         account: account ? {
           id: account.id,
           name: account.name,
@@ -89,7 +144,7 @@ export async function GET(request: Request) {
         } : null,
       }
     })
-    
+
     return NextResponse.json(
       {
         success: true,
@@ -104,7 +159,7 @@ export async function GET(request: Request) {
       },
       { status: 200 }
     )
-    
+
   } catch (error) {
     console.error('Error getting transactions:', error)
     return NextResponse.json(

@@ -4,6 +4,10 @@ import { getDb, sqlPlaceholders } from '@/lib/db/client'
 import { autoCategorize } from '@/lib/utils/autoCategorizer'
 import type { BankAccount, Transaction, MerchantCategory } from '@/lib/db/types'
 
+function localDateKey(date: Date): string {
+  return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0")
+}
+
 export async function GET(request: Request) {
   try {
     const userId = await getCurrentUserId()
@@ -25,7 +29,6 @@ export async function GET(request: Request) {
     ).bind(userId).all<BankAccount>()
     
     const userAccountIds = userAccounts.results.map((acc: any) => acc.id)
-    const accountTypeMap = new Map(userAccounts.results.map((acc: any) => [acc.id, acc.type]))
     
     if (userAccountIds.length === 0) {
       return NextResponse.json({
@@ -74,7 +77,7 @@ export async function GET(request: Request) {
       }
       
       dateCondition = ' AND date >= ? AND date <= ?'
-      params.push(startDate.toISOString(), now.toISOString())
+      params.push(localDateKey(startDate), localDateKey(now))
     }
     
     const transactions = await db.prepare(
@@ -95,9 +98,7 @@ export async function GET(request: Request) {
     const categorySpending: Record<string, { spent: number; count: number }> = {}
     
     for (const tx of transactions.results) {
-      const accountType = accountTypeMap.get(tx.account_id)
-      const isCreditCard = accountType === 'credit'
-      const isExpense = isCreditCard ? tx.amount < 0 : tx.amount > 0
+      const isExpense = tx.amount > 0
       
       const merchantName = tx.name || 'Unknown'
       const category = autoCategorize(merchantName, categoryOverridesMap)

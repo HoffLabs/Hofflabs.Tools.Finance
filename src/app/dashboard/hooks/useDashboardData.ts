@@ -1,5 +1,16 @@
 import { useState, useEffect } from 'react'
 
+export interface DashboardAccount {
+  id: string
+  name: string
+  type: string
+  subtype?: string
+  mask: string
+  balance: number
+  available_balance?: number | null
+  currency: string
+}
+
 interface UseDashboardDataProps {
   selectedAccounts: string[]
   dateRange: string
@@ -17,15 +28,15 @@ export function useDashboardData({
   customEndDate,
   initialSyncDone,
 }: UseDashboardDataProps) {
-  const [accounts, setAccounts] = useState<any[]>([])
+  const [accounts, setAccounts] = useState<DashboardAccount[]>([])
   const [transactions, setTransactions] = useState<any[]>([])
   const [analytics, setAnalytics] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const fetchData = async () => {
+  const fetchData = async (silent = false) => {
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
       setError(null)
 
       // Fetch accounts
@@ -33,9 +44,11 @@ export function useDashboardData({
       if (!accountsResponse.ok) throw new Error('Failed to fetch accounts')
       const accountsData = await accountsResponse.json()
 
-      // Fetch only recent transactions for display (not all history)
-      // Analytics/stats are computed server-side, so we don't need all transactions
-      let transactionsUrl = `/api/transactions?limit=100` // Only fetch 100 most recent for dashboard
+      // The dashboard heatmap needs a year of transactions, while the recent
+      // list just slices the newest rows. Analytics are computed server-side.
+      const heatmapStart = new Date()
+      heatmapStart.setDate(heatmapStart.getDate() - 371)
+      let transactionsUrl = `/api/transactions?limit=2000&start_date=${heatmapStart.toISOString().slice(0, 10)}`
       if (selectedAccounts.length > 0) {
         selectedAccounts.forEach(accountId => {
           transactionsUrl += `&account_id=${accountId}`
@@ -88,6 +101,6 @@ export function useDashboardData({
     analytics,
     loading,
     error,
-    refetch: () => fetchData(),
+    refetch: (silent = false) => fetchData(silent),
   }
 }

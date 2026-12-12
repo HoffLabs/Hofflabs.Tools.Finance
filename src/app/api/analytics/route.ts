@@ -5,6 +5,10 @@ import { groupAndFormatMerchants, MerchantSpendingEntry } from '@/lib/utils/merc
 import { autoCategorize } from '@/lib/utils/autoCategorizer'
 import type { BankAccount, Transaction, MerchantCategory } from '@/lib/db/types'
 
+function localDateKey(date: Date): string {
+  return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0")
+}
+
 export async function GET(request: Request) {
   try {
     const userId = await getCurrentUserId()
@@ -48,7 +52,10 @@ export async function GET(request: Request) {
       startDate = new Date(endDate.getFullYear(), 0, 1)
       startDate.setHours(0, 0, 0, 0)
     }
-    
+
+    const startFilter = timeRange === "custom" && customStartDate ? customStartDate.slice(0, 10) : localDateKey(startDate)
+    const endFilter = timeRange === "custom" && customEndDate ? customEndDate.slice(0, 10) : localDateKey(endDate)
+
     const db = await getDb()
     
     const userAccounts = await db.prepare(
@@ -75,7 +82,7 @@ export async function GET(request: Request) {
     // Get transactions
     const transactions = await db.prepare(
       `SELECT * FROM transactions WHERE account_id IN (${sqlPlaceholders(userAccountIds.length)}) AND date >= ? AND date <= ? ORDER BY date DESC`
-    ).bind(...userAccountIds, startDate.toISOString(), endDate.toISOString()).all<Transaction>()
+    ).bind(...userAccountIds, startFilter, endFilter).all<Transaction>()
     
     const transactionsWithType = transactions.results.map((t: any) => ({
       ...t,
@@ -91,22 +98,21 @@ export async function GET(request: Request) {
     const totalSpent = transactionsWithType
       .filter((t: any) => {
         if (isExcludedCategory(t) || isIncomeCategory(t)) return false
-        return t.account.type === 'credit' ? t.amount < 0 : t.amount > 0
+        return t.amount > 0
       })
       .reduce((sum: number, t: any) => sum + Math.abs(Number(t.amount)), 0)
     
     const totalIncome = transactionsWithType
       .filter((t: any) => {
         if (isExcludedCategory(t)) return false
-        const isCreditCard = t.account.type === 'credit'
-        return isIncomeCategory(t) || (isCreditCard ? t.amount > 0 : t.amount < 0)
+        return isIncomeCategory(t) || t.amount < 0
       })
       .reduce((sum: number, t: any) => sum + Math.abs(Number(t.amount)), 0)
     
     // Top merchants
     const merchantSpending: Record<string, MerchantSpendingEntry> = {}
     transactionsWithType
-      .filter((t: any) => t.account.type === 'credit' ? t.amount < 0 : t.amount > 0)
+      .filter((t: any) => t.amount > 0)
       .forEach((t: any) => {
         const merchant = t.name || 'Unknown'
         if (!merchantSpending[merchant]) merchantSpending[merchant] = { amount: 0, count: 0 }
@@ -119,7 +125,7 @@ export async function GET(request: Request) {
     // Category breakdown
     const categorySpending: Record<string, { spent: number; count: number }> = {}
     transactionsWithType
-      .filter((t: any) => t.account.type === 'credit' ? t.amount < 0 : t.amount > 0)
+      .filter((t: any) => t.amount > 0)
       .forEach((t: any) => {
         const category = autoCategorize(t.name || 'Unknown', categoryOverridesMap)
         if (!categorySpending[category]) categorySpending[category] = { spent: 0, count: 0 }
@@ -135,7 +141,7 @@ export async function GET(request: Request) {
     let additionalAnalytics = {}
     const expenseTxns = transactionsWithType.filter((t: any) => {
       if (isExcludedCategory(t)) return false
-      return t.account.type === 'credit' ? t.amount < 0 : t.amount > 0
+      return t.amount > 0
     })
     
     if (timeRange === 'weekly') {
@@ -166,6 +172,7 @@ export async function GET(request: Request) {
       success: true,
       data: {
         total_spent: totalSpent,
+        transaction_count: transactionsWithType.length,
         total_income: totalIncome,
         net_flow: totalIncome - totalSpent,
         category_breakdown: categoryBreakdown,

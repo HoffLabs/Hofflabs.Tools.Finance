@@ -58,13 +58,13 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+    <div className="min-h-screen app-canvas flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md animate-fade-in-up">
         <div className="flex justify-center mb-6">
           <Logo size={64} />
         </div>
         <h2 className="text-center text-3xl font-bold text-emerald-400">Hoff Labs</h2>
-        <p className="mt-2 text-center text-sm text-slate-500">
+        <p className="mt-2 text-center text-sm text-muted-foreground/80">
           Enter your account number to sign in. Or{' '}
           <Link href="/auth/register" className="font-medium text-emerald-400 hover:text-emerald-300 transition-colors">
             generate a new account
@@ -76,7 +76,7 @@ export default function LoginPage() {
         <div className="glass-card py-8 px-6 sm:px-10 animate-fade-in-up stagger-2">
           <form className="space-y-6" onSubmit={handleSubmit}>
             <div>
-              <label htmlFor="accountId" className="block text-xs font-medium text-slate-400 mb-1.5">
+              <label htmlFor="accountId" className="block text-xs font-medium text-muted-foreground mb-1.5">
                 Account Number
               </label>
               <input
@@ -91,14 +91,14 @@ export default function LoginPage() {
                 placeholder="0000 0000 0000 0000"
                 maxLength={19}
               />
-              <p className="text-xs text-slate-600 mt-1.5 text-center">
+              <p className="text-xs text-muted-foreground/60 mt-1.5 text-center">
                 16-digit number you received when creating your account
               </p>
             </div>
 
             {requires2FA && (
               <div>
-                <label htmlFor="twoFactorCode" className="block text-xs font-medium text-slate-400 mb-1.5">
+                <label htmlFor="twoFactorCode" className="block text-xs font-medium text-muted-foreground mb-1.5">
                   Two-Factor Authentication Code
                 </label>
                 <input
@@ -130,8 +130,8 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <div className="mt-6 pt-6 border-t border-slate-800">
-            <p className="text-xs text-slate-600 text-center leading-relaxed">
+          <div className="mt-6 pt-6 border-t border-border/10">
+            <p className="text-xs text-muted-foreground/60 text-center leading-relaxed">
               No email or password needed. Your account number is your key.
               We only store a one-way hash — even we can't read the original.
             </p>

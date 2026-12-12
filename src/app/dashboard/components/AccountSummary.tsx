@@ -19,12 +19,12 @@ export default function AccountSummary({
   return (
     <div className="glass-card p-6">
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-xl font-semibold text-slate-200">Account Summary</h2>
+        <h2 className="text-xl font-semibold text-foreground">Account Summary</h2>
         <div className="flex gap-2">
           <button
             onClick={onSync}
             disabled={syncing}
-            className={`text-sm px-3 py-1 rounded-md ${syncing ? 'bg-gray-300 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-500'} text-white`}
+            className={`text-sm px-3 py-1 rounded-md ${syncing ? 'bg-muted cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-500'} text-white`}
           >
             {syncing ? 'Syncing...' : 'Sync Now'}
           </button>
@@ -38,12 +38,12 @@ export default function AccountSummary({
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="bg-blue-50 rounded-lg p-4">
-          <p className="text-sm text-slate-400">Total Balance</p>
-          <p className="text-2xl font-bold text-slate-100">{formatCurrency(totalBalance)}</p>
+          <p className="text-sm text-muted-foreground">Total Balance</p>
+          <p className="text-2xl font-bold text-foreground">{formatCurrency(totalBalance)}</p>
         </div>
         <div className="bg-green-50 rounded-lg p-4">
-          <p className="text-sm text-slate-400">Accounts Connected</p>
-          <p className="text-2xl font-bold text-slate-100">{accountCount}</p>
+          <p className="text-sm text-muted-foreground">Accounts Connected</p>
+          <p className="text-2xl font-bold text-foreground">{accountCount}</p>
         </div>
         <br/>
       </div>

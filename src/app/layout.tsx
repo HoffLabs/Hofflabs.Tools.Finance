@@ -20,7 +20,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className="dark">
-      <body className={`${inter.className} bg-slate-950 text-slate-100 antialiased`}>{children}</body>
+      <body className={`${inter.className} app-canvas text-foreground antialiased`}>{children}</body>
     </html>
   )
 }

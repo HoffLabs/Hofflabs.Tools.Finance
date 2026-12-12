@@ -11,6 +11,10 @@ export interface PaycheckDeductions {
 export interface UserPreferences {
   showRates?: boolean
   showCharts?: boolean
+  accountOrder?: string[]
+  accountTypes?: Record<string, string>
+  navDock?: { x: number; y: number; width: number; height: number }
+  navViewport?: { width: number; height: number }
   dashboardSections?: {
     charts?: boolean
     accounts?: boolean

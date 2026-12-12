@@ -1,20 +1,23 @@
 "use client"
 
-import { useState, useEffect } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import Link from 'next/link'
-import AccountsOverview from './components/AccountsOverview'
+import AccountBalances from './components/AccountBalances'
 import DashboardCharts from './components/DashboardCharts'
 import InitialSyncLoader from './components/InitialSyncLoader'
 import { useSync } from './hooks/useSync'
 import { useDashboardData } from './hooks/useDashboardData'
+import { useTransactionAlerts } from './hooks/useTransactionAlerts'
 import { formatCurrency, formatDate } from './utils/formatters'
 import { DashboardSkeleton } from '@/app/components/Skeleton'
 import SyncProgressOverlay from './components/SyncProgressOverlay'
 import DebtPayoffCalculator from './components/DebtPayoffCalculator'
 import EnhancedStatsGrid from './components/EnhancedStatsGrid'
 import SpendingStreaks from './components/SpendingStreaks'
-import AnomalyAlerts from './components/AnomalyAlerts'
+import AlertBanners from './components/AlertBanners'
+import PastAlertsCard from './components/PastAlertsCard'
 import { estimateTaxes } from './utils/taxEstimator'
+import { applyAccountTypeOverride } from './utils/accountTypes'
 import type { PaycheckDeductions } from '@/lib/db/types'
 
 const SECTION_KEYS = [
@@ -40,6 +43,8 @@ export default function DashboardClient({ userId }: { userId: string }) {
   const [payDay, setPayDay] = useState<number>(0)
   const [zipCode, setZipCode] = useState<string>('')
   const [deductions, setDeductions] = useState<PaycheckDeductions>({})
+  const [accountOrder, setAccountOrder] = useState<string[]>([])
+  const [accountTypes, setAccountTypes] = useState<Record<string, string>>({})
 
   useEffect(() => {
     const checkSyncStatus = async () => {
@@ -69,11 +74,28 @@ export default function DashboardClient({ userId }: { userId: string }) {
     recentTransactions: true,
   })
 
-  const { syncing, initialSyncDone, triggerSync } = useSync()
+  const { syncing, initialSyncDone, triggerSync } = useSync(() => refetch(true))
   const { accounts, transactions, analytics, loading, error, refetch } = useDashboardData({
     selectedAccounts: [], dateRange: 'all', timeRange,
     customStartDate: '', customEndDate: '', initialSyncDone,
   })
+
+  const { activeAlerts, pastAlerts, dismissAlert, restoreAlert, restoreAllAlerts } = useTransactionAlerts(transactions)
+
+  const orderedAccounts = useMemo(() => {
+    const rank = new Map(accountOrder.map((id, index) => [id, index]))
+    return accounts
+      .map((account, index) => ({
+        account: applyAccountTypeOverride(account, accountTypes[account.id]),
+        index,
+      }))
+      .sort((a, b) => {
+        const aRank = rank.get(a.account.id) ?? 1000 + a.index
+        const bRank = rank.get(b.account.id) ?? 1000 + b.index
+        return aRank - bRank
+      })
+      .map(entry => entry.account)
+  }, [accounts, accountOrder, accountTypes])
 
   // Load dashboard section preferences and income
   useEffect(() => {
@@ -87,6 +109,8 @@ export default function DashboardClient({ userId }: { userId: string }) {
       if (prefs?.payDay) setPayDay(prefs.payDay)
       if (d?.data?.zipCode) setZipCode(d.data.zipCode)
       if (prefs?.deductions) setDeductions(prefs.deductions)
+      if (Array.isArray(prefs?.accountOrder)) setAccountOrder(prefs.accountOrder)
+      if (prefs?.accountTypes) setAccountTypes(prefs.accountTypes)
     }).catch(() => {})
   }, [])
 
@@ -105,13 +129,12 @@ export default function DashboardClient({ userId }: { userId: string }) {
     })
   }
 
-  const totalBalance = accounts.reduce((sum, account) => {
+  const totalBalance = orderedAccounts.reduce((sum, account) => {
     const balance = account.balance ? Number(account.balance) : 0
     return account.type === 'credit' ? sum - balance : sum + balance
   }, 0)
 
-  const depositoryTotal = accounts.filter(a => a.type === 'depository').reduce((s, a) => s + (a.balance || 0), 0)
-  const creditTotal = accounts.filter(a => a.type === 'credit').reduce((s, a) => s + (a.balance || 0), 0)
+  const creditTotal = orderedAccounts.filter(a => a.type === 'credit').reduce((s, a) => s + (a.balance || 0), 0)
 
   const handleRemoveAccount = async (accountId: string) => {
     try {
@@ -128,7 +151,7 @@ export default function DashboardClient({ userId }: { userId: string }) {
   }
 
   if (checkingSync) return <DashboardSkeleton />
-  if (showLoader) return <InitialSyncLoader onSyncComplete={() => setShowLoader(false)} />
+  if (showLoader) return <InitialSyncLoader onSyncComplete={() => { setShowLoader(false); refetch(true) }} />
   if (loading) return <DashboardSkeleton />
 
   if (error) {
@@ -142,39 +165,41 @@ export default function DashboardClient({ userId }: { userId: string }) {
               </svg>
             </div>
             <div>
-              <p className="text-sm font-medium text-slate-200">Oops, we couldn't fetch your financial chaos</p>
-              <p className="text-xs text-slate-500">{error}</p>
+              <p className="text-sm font-medium text-foreground">Oops, we couldn't fetch your financial chaos</p>
+              <p className="text-xs text-muted-foreground/80">{error}</p>
             </div>
           </div>
-          <button onClick={refetch} className="btn-primary text-sm">Retry</button>
+          <button onClick={() => refetch()} className="btn-primary text-sm">Retry</button>
         </div>
       </div>
     )
   }
 
-  const recentTransactions = transactions.slice(0, 8)
+  const recentTransactions = transactions.slice(0, 10)
   const topMerchants = analytics?.top_merchants || []
   const topCategories = analytics?.category_breakdown || []
+  const hasSidePanels = (sections.anomalies && pastAlerts.length > 0) || sections.debtCalculator
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-4 sm:space-y-6">
-      {/* Sync overlay */}
+    <div className="p-4 sm:p-5 lg:p-6 space-y-3 sm:space-y-4">
       {syncing && <SyncProgressOverlay />}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in-up stagger-1">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between animate-fade-in-up stagger-1">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-100">Dashboard</h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">{accounts.length} account{accounts.length !== 1 ? 's' : ''} connected</p>
+          <h1 className="text-lg sm:text-xl font-bold text-foreground">Dashboard</h1>
+          <p className="text-xs text-muted-foreground/80">
+            {orderedAccounts.length} account{orderedAccounts.length !== 1 ? 's' : ''} connected · {getTimeLabel()}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={() => setShowCustomize(!showCustomize)}
-            className={`btn-ghost text-xs sm:text-sm flex items-center gap-1.5 border ${
-              showCustomize ? 'border-emerald-500 text-emerald-400' : 'border-slate-700'
+            className={`btn-ghost text-xs flex items-center gap-1.5 border px-2.5 py-1.5 ${
+              showCustomize ? 'border-emerald-500 text-emerald-400' : 'border-border/10'
             }`}
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
             </svg>
             <span className="hidden sm:inline">Customize</span>
@@ -182,9 +207,9 @@ export default function DashboardClient({ userId }: { userId: string }) {
           <button
             onClick={() => triggerSync(false)}
             disabled={syncing}
-            className="btn-primary text-xs sm:text-sm flex items-center gap-1.5 sm:gap-2"
+            className="btn-primary text-xs flex items-center gap-1.5 px-2.5 py-1.5"
           >
-            <svg className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
             {syncing ? 'Syncing...' : 'Sync'}
@@ -194,17 +219,17 @@ export default function DashboardClient({ userId }: { userId: string }) {
 
       {/* Customize panel */}
       {showCustomize && (
-        <div className="glass-card p-3 sm:p-4 animate-fade-in-up">
-          <p className="text-[10px] sm:text-xs font-medium text-slate-400 uppercase tracking-wider mb-2 sm:mb-3">Toggle sections:</p>
-          <div className="flex flex-wrap gap-1.5 sm:gap-2">
+        <div className="glass-card p-3 animate-fade-in-up">
+          <p className="text-[0.625rem] font-medium text-muted-foreground uppercase tracking-wider mb-2">Toggle sections:</p>
+          <div className="flex flex-wrap gap-1.5">
             {SECTION_KEYS.map(item => (
               <button
                 key={item.key}
                 onClick={() => toggleSection(item.key)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all border ${
+                className={`px-2.5 py-1 rounded-lg text-[0.6875rem] font-medium transition-all border ${
                   sections[item.key]
                     ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
-                    : 'bg-slate-800/50 border-slate-700 text-slate-500'
+                    : 'bg-muted/50 border-border/10 text-muted-foreground/80'
                 }`}
               >
                 {sections[item.key] ? '✓' : '○'} {item.label}
@@ -214,176 +239,167 @@ export default function DashboardClient({ userId }: { userId: string }) {
         </div>
       )}
 
-      {/* Stats Overview */}
+      {sections.anomalies && activeAlerts.length > 0 && (
+        <AlertBanners alerts={activeAlerts} onDismiss={dismissAlert} />
+      )}
+
+      {/* Account balances */}
+      {sections.accounts && (
+        <AccountBalances
+          accounts={orderedAccounts}
+          totalBalance={totalBalance}
+          formatCurrency={formatCurrency}
+          onRemoveAccount={handleRemoveAccount}
+        />
+      )}
+
+      {/* Condensed stats */}
       {sections.statsGrid && (
         <EnhancedStatsGrid
-          totalBalance={totalBalance}
-          depositoryTotal={depositoryTotal}
           creditTotal={creditTotal}
           totalSpent={analytics?.total_spent || 0}
           monthlyIncome={monthlyIncome}
           takeHomePay={takeHomePay > 0 ? takeHomePay : undefined}
-          effectiveTaxRate={taxEstimate ? taxEstimate.effectiveRate : undefined}
-          transactionCount={transactions.length}
-          daysInMonth={new Date().getDate()}
+          transactionCount={analytics?.transaction_count || transactions.length}
           payDay={payDay}
           userAge={userAge}
         />
       )}
 
-      {/* Alerts */}
-      {sections.anomalies && transactions.length > 0 && (
-        <AnomalyAlerts transactions={transactions} accounts={accounts} />
-      )}
-
-      {/* Time Range Header */}
-      <div className="flex items-center justify-between animate-fade-in-up stagger-4">
-        <h2 className="text-base sm:text-lg font-semibold text-slate-200">Overview - {getTimeLabel()}</h2>
-        <select
-          value={timeRange}
-          onChange={(e) => setTimeRange(e.target.value)}
-          className="px-3 py-1.5"
-        >
-          <option value="weekly">This Week</option>
-          <option value="monthly">This Month</option>
-          <option value="yearly">This Year</option>
-          <option value="lastyear">Last Year</option>
-        </select>
-      </div>
-
-      {/* Charts + Spending Activity — Spending Trend left, Activity heatmap right */}
       {sections.charts && analytics && (
-        <DashboardCharts analytics={analytics} timeRange={timeRange} formatCurrency={formatCurrency} />
+        <section className="animate-fade-in-up">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-foreground">Overview · {getTimeLabel()}</h2>
+            <select
+              value={timeRange}
+              onChange={(e) => setTimeRange(e.target.value)}
+              className="px-2 py-1 text-xs"
+            >
+              <option value="weekly">This Week</option>
+              <option value="monthly">This Month</option>
+              <option value="yearly">This Year</option>
+              <option value="lastyear">Last Year</option>
+            </select>
+          </div>
+          <DashboardCharts analytics={analytics} formatCurrency={formatCurrency} />
+        </section>
       )}
 
-      {/* Spending Activity heatmap (year view) */}
-      {sections.streaks && (
-        <SpendingStreaks transactions={transactions} accounts={accounts} />
-      )}
-
-      {/* Top Merchants + Top Categories */}
-      {(sections.topMerchants || sections.topCategories) && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-          {sections.topMerchants && topMerchants.length > 0 && (
-            <div className="glass-card p-4 sm:p-5 animate-fade-in-up">
-              <h3 className="text-xs sm:text-sm font-semibold text-slate-300 uppercase tracking-wider mb-3 sm:mb-4">Top Merchants</h3>
-              <div className="space-y-2">
-                {topMerchants.slice(0, 8).map((merchant: any, i: number) => {
-                  const maxAmount = topMerchants[0]?.amount || 1
-                  const pct = (merchant.amount / maxAmount) * 100
-                  return (
-                    <div key={i} className="group">
-                      <div className="flex items-center justify-between mb-1">
-                        <div className="flex items-center gap-2 min-w-0 flex-1">
-                          <span className="text-xs font-bold text-slate-600">#{i + 1}</span>
-                          <span className="text-sm text-slate-200 truncate">{merchant.name}</span>
-                          <span className="text-xs text-slate-500">{merchant.count}x</span>
-                        </div>
-                        <span className="text-sm font-semibold text-slate-100 ml-2">{formatCurrency(merchant.amount)}</span>
-                      </div>
-                      <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-gradient-to-r from-emerald-500 to-emerald-400 rounded-full transition-all duration-500"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  )
-                })}
+      <div className="grid grid-cols-1 gap-3 sm:gap-4 xl:grid-cols-12">
+        <div className={`space-y-3 sm:space-y-4 ${hasSidePanels ? 'xl:col-span-8' : 'xl:col-span-12'}`}>
+          {sections.recentTransactions && (
+            <div className="glass-card p-3 sm:p-4 animate-fade-in-up">
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-xs font-semibold text-foreground/90 uppercase tracking-wider">Recent Transactions</h3>
+                <Link href="/dashboard/transactions" className="text-[0.6875rem] text-blue-400 hover:text-blue-300 transition-colors">
+                  View all
+                </Link>
               </div>
+              {recentTransactions.length > 0 ? (
+                <div className="space-y-0.5">
+                  {recentTransactions.map((tx: any) => {
+                    const account = orderedAccounts.find(a => a.id === tx.account_id)
+                    const isExpense = tx.amount > 0
+                    return (
+                      <div key={tx.id} className="flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-muted/50 transition-colors">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-medium text-foreground truncate">{tx.name}</p>
+                          <p className="text-[0.625rem] text-muted-foreground/80">{formatDate(tx.date)} · {account?.name || 'Account'}</p>
+                        </div>
+                        <span className={`text-xs font-semibold ml-3 tabular-nums ${isExpense ? 'text-foreground/90' : 'text-emerald-400'}`}>
+                          {isExpense ? '-' : '+'}{formatCurrency(Math.abs(tx.amount))}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground/80 py-3 text-center">No transactions yet.</p>
+              )}
             </div>
           )}
 
-          {sections.topCategories && topCategories.length > 0 && (
-            <div className="glass-card p-4 sm:p-5 animate-fade-in-up">
-              <h3 className="text-xs sm:text-sm font-semibold text-slate-300 uppercase tracking-wider mb-3 sm:mb-4">Spending by Category</h3>
-              <div className="space-y-2">
-                {topCategories.slice(0, 8).map((cat: any, i: number) => {
-                  const maxAmount = topCategories[0]?.spent || 1
-                  const pct = (cat.spent / maxAmount) * 100
-                  const colors = ['from-blue-500 to-blue-400', 'from-emerald-500 to-emerald-400', 'from-amber-500 to-amber-400', 'from-rose-500 to-rose-400', 'from-purple-500 to-purple-400', 'from-cyan-500 to-cyan-400', 'from-lime-500 to-lime-400', 'from-pink-500 to-pink-400']
-                  return (
-                    <div key={i} className="group">
-                      <div className="flex items-center justify-between mb-1">
-                        <div className="flex items-center gap-2 min-w-0 flex-1">
-                          <span className="text-xs font-bold text-slate-600">#{i + 1}</span>
-                          <span className="text-sm text-slate-200 truncate">{cat.name}</span>
-                          {cat.count && <span className="text-xs text-slate-500">{cat.count}x</span>}
+          {(sections.topMerchants || sections.topCategories) && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {sections.topMerchants && topMerchants.length > 0 && (
+                <div className="glass-card p-3 sm:p-4 animate-fade-in-up">
+                  <h3 className="text-xs font-semibold text-foreground/90 uppercase tracking-wider mb-2">Top Merchants</h3>
+                  <div className="space-y-1.5">
+                    {topMerchants.slice(0, 8).map((merchant: any, i: number) => {
+                      const maxAmount = topMerchants[0]?.amount || 1
+                      const pct = (merchant.amount / maxAmount) * 100
+                      return (
+                        <div key={i}>
+                          <div className="flex items-center justify-between mb-0.5">
+                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                              <span className="text-[0.625rem] font-bold text-muted-foreground/60">#{i + 1}</span>
+                              <span className="text-xs text-foreground truncate">{merchant.name}</span>
+                              <span className="text-[0.625rem] text-muted-foreground/80">{merchant.count}x</span>
+                            </div>
+                            <span className="text-xs font-semibold text-foreground ml-2">{formatCurrency(merchant.amount)}</span>
+                          </div>
+                          <div className="h-1 bg-muted rounded-full overflow-hidden">
+                            <div className="h-full bg-gradient-to-r from-emerald-500 to-emerald-400 rounded-full" style={{ width: `${pct}%` }} />
+                          </div>
                         </div>
-                        <span className="text-sm font-semibold text-slate-100 ml-2">{formatCurrency(cat.spent)}</span>
-                      </div>
-                      <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full bg-gradient-to-r ${colors[i % colors.length]} rounded-full transition-all duration-500`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {sections.topCategories && topCategories.length > 0 && (
+                <div className="glass-card p-3 sm:p-4 animate-fade-in-up">
+                  <h3 className="text-xs font-semibold text-foreground/90 uppercase tracking-wider mb-2">Spending by Category</h3>
+                  <div className="space-y-1.5">
+                    {topCategories.slice(0, 8).map((cat: any, i: number) => {
+                      const maxAmount = topCategories[0]?.spent || 1
+                      const pct = (cat.spent / maxAmount) * 100
+                      const colors = ['from-blue-500 to-blue-400', 'from-emerald-500 to-emerald-400', 'from-amber-500 to-amber-400', 'from-rose-500 to-rose-400', 'from-purple-500 to-purple-400', 'from-cyan-500 to-cyan-400', 'from-lime-500 to-lime-400', 'from-pink-500 to-pink-400']
+                      return (
+                        <div key={i}>
+                          <div className="flex items-center justify-between mb-0.5">
+                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                              <span className="text-[0.625rem] font-bold text-muted-foreground/60">#{i + 1}</span>
+                              <span className="text-xs text-foreground truncate">{cat.name}</span>
+                              {cat.count && <span className="text-[0.625rem] text-muted-foreground/80">{cat.count}x</span>}
+                            </div>
+                            <span className="text-xs font-semibold text-foreground ml-2">{formatCurrency(cat.spent)}</span>
+                          </div>
+                          <div className="h-1 bg-muted rounded-full overflow-hidden">
+                            <div className={`h-full bg-gradient-to-r ${colors[i % colors.length]} rounded-full`} style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
-      )}
 
-      {/* Accounts + Recent Transactions */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-        {sections.accounts && (
-          <div className="animate-fade-in-up">
-            <AccountsOverview
-              accounts={accounts}
-              totalBalance={totalBalance}
-              syncing={syncing}
-              onSync={() => triggerSync(false)}
-              onRemoveAccount={handleRemoveAccount}
-              formatCurrency={formatCurrency}
-            />
-          </div>
-        )}
+        {hasSidePanels && (
+          <div className="space-y-3 sm:space-y-4 xl:col-span-4">
+            {sections.anomalies && pastAlerts.length > 0 && (
+              <PastAlertsCard alerts={pastAlerts} onRestore={restoreAlert} onRestoreAll={restoreAllAlerts} />
+            )}
 
-        {sections.recentTransactions && (
-          <div className="glass-card p-4 sm:p-5 animate-fade-in-up">
-            <div className="flex items-center justify-between mb-3 sm:mb-4">
-              <h3 className="text-xs sm:text-sm font-semibold text-slate-300 uppercase tracking-wider">Recent Transactions</h3>
-              <Link href="/dashboard/transactions" className="text-xs text-blue-400 hover:text-blue-300 transition-colors">
-                View all
-              </Link>
-            </div>
-            {recentTransactions.length > 0 ? (
-              <div className="space-y-0.5">
-                {recentTransactions.map((tx: any) => {
-                  const account = accounts.find((a: any) => a.id === tx.account_id)
-                  const isCreditCard = account?.type === 'credit'
-                  const isExpense = isCreditCard ? tx.amount < 0 : tx.amount > 0
-                  return (
-                    <div key={tx.id} className="flex items-center justify-between py-2 px-2 sm:py-2.5 sm:px-3 rounded-lg hover:bg-slate-800/50 transition-colors group">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs sm:text-sm font-medium text-slate-200 truncate group-hover:text-slate-100">{tx.name}</p>
-                        <p className="text-[10px] sm:text-xs text-slate-500">{formatDate(tx.date)}</p>
-                      </div>
-                      <span className={`text-sm font-semibold ml-3 tabular-nums ${isExpense ? 'text-slate-300' : 'text-emerald-400'}`}>
-                        {isExpense ? '-' : '+'}{formatCurrency(Math.abs(tx.amount))}
-                      </span>
-                    </div>
-                  )
-                })}
-              </div>
-            ) : (
-              <p className="text-sm text-slate-500 py-4 text-center">No transactions yet.</p>
+            {sections.debtCalculator && (
+              <DebtPayoffCalculator
+                totalDebt={creditTotal}
+                monthlySpending={analytics?.total_spent || 0}
+                monthlyIncome={monthlyIncome}
+                userAge={userAge}
+              />
             )}
           </div>
         )}
       </div>
 
-      {/* Debt Payoff Calculator */}
-      {sections.debtCalculator && (
-        <DebtPayoffCalculator 
-          totalDebt={creditTotal} 
-          monthlySpending={analytics?.total_spent || 0}
-          monthlyIncome={monthlyIncome}
-          userAge={userAge}
-        />
+      {/* Spending activity heatmap */}
+      {sections.streaks && (
+        <SpendingStreaks transactions={transactions} />
       )}
     </div>
   )

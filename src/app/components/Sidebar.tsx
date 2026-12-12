@@ -13,6 +13,11 @@ type NavDock = {
   height: number
 }
 
+type NavViewport = {
+  width: number
+  height: number
+}
+
 type ResizeHandle = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
 
 type PointerInteraction =
@@ -39,7 +44,7 @@ const navItems = [
 
 const NAV_MARGIN = 16
 const NAV_TOP_BOUNDARY = 64
-const NAV_MIN_WIDTH = 220
+const NAV_MIN_WIDTH = 260
 const NAV_MIN_HEIGHT = 72
 const NAV_MAX_WIDTH = 760
 const NAV_MAX_HEIGHT = 420
@@ -53,7 +58,7 @@ const getDefaultDock = (): NavDock => {
 
   const maxWidth = Math.max(NAV_MIN_WIDTH, Math.min(NAV_MAX_WIDTH, window.innerWidth - NAV_MARGIN * 2))
   const width = clampValue(Math.min(440, maxWidth), NAV_MIN_WIDTH, maxWidth)
-  const height = 92
+  const height = window.innerWidth < 640 ? 72 : 92
   const x = Math.round((window.innerWidth - width) / 2)
   const y = Math.round(window.innerHeight - height - NAV_MARGIN)
 
@@ -116,12 +121,37 @@ const parseDockPreference = (value: unknown): NavDock | null => {
     return null
   }
 
-  return clampDockToViewport({
+  return {
     x: candidate.x,
     y: candidate.y,
     width: candidate.width,
     height: candidate.height,
-  })
+  }
+}
+
+const parseViewportPreference = (value: unknown): NavViewport | null => {
+  if (!value || typeof value !== 'object') return null
+  const candidate = value as Partial<Record<keyof NavViewport, unknown>>
+  if (typeof candidate.width !== 'number' || typeof candidate.height !== 'number') return null
+  if (candidate.width <= 0 || candidate.height <= 0) return null
+  return { width: candidate.width, height: candidate.height }
+}
+
+const scaleDockToViewport = (dock: NavDock, from: NavViewport, to: NavViewport): NavDock => {
+  if (from.width <= 0 || from.height <= 0) return dock
+
+  const scaleX = to.width / from.width
+  const centerX = (dock.x + dock.width / 2) * scaleX
+  const maxWidth = Math.max(NAV_MIN_WIDTH, Math.min(NAV_MAX_WIDTH, to.width - NAV_MARGIN * 2))
+  const width = clampValue(Math.round(dock.width * scaleX), NAV_MIN_WIDTH, maxWidth)
+  const bottomGap = from.height - (dock.y + dock.height)
+
+  return {
+    x: Math.round(centerX - width / 2),
+    y: Math.round(to.height - bottomGap - dock.height),
+    width,
+    height: dock.height,
+  }
 }
 
 export default function Sidebar() {
@@ -134,41 +164,88 @@ export default function Sidebar() {
   const [navReady, setNavReady] = useState(false)
   const [interactionMode, setInteractionMode] = useState<'idle' | 'drag' | 'resize'>('idle')
   const interactionRef = useRef<PointerInteraction | null>(null)
+  const viewportRef = useRef<NavViewport | null>(null)
+  const navDockRef = useRef<NavDock>(DEFAULT_DOCK)
+  const persistTimerRef = useRef<number | undefined>(undefined)
 
   const persistDockPreference = useCallback(async (dock: NavDock) => {
     try {
       await fetch('/api/user/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ preferences: { navDock: dock } }),
+        body: JSON.stringify({
+          preferences: {
+            navDock: dock,
+            navViewport: { width: window.innerWidth, height: window.innerHeight },
+          },
+        }),
       })
     } catch {
       // Best effort persistence only.
     }
   }, [])
 
+  const scheduleDockPersist = useCallback(() => {
+    clearTimeout(persistTimerRef.current)
+    persistTimerRef.current = window.setTimeout(() => {
+      void persistDockPreference(navDockRef.current)
+    }, 400)
+  }, [persistDockPreference])
+
+  useEffect(() => {
+    navDockRef.current = navDock
+  }, [navDock])
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(persistTimerRef.current)
+    }
+  }, [])
+
   useEffect(() => {
     setNavDock(clampDockToViewport(getDefaultDock()))
+    viewportRef.current = { width: window.innerWidth, height: window.innerHeight }
     setNavReady(true)
 
     fetch('/api/user/settings').then(r => r.ok ? r.json() : null).then(d => {
       const prefs = d?.data?.preferences || {}
       setShowRates(prefs.showRates !== false)
+
       const savedDock = parseDockPreference(prefs.navDock)
+      const savedViewport = parseViewportPreference(prefs.navViewport)
       if (savedDock) {
-        setNavDock(savedDock)
+        const currentViewport = { width: window.innerWidth, height: window.innerHeight }
+        const adjusted = savedViewport
+          ? scaleDockToViewport(savedDock, savedViewport, currentViewport)
+          : savedDock
+        const clamped = clampDockToViewport(adjusted)
+        setNavDock(clamped)
+
+        if (savedViewport && (savedViewport.width !== currentViewport.width || savedViewport.height !== currentViewport.height)) {
+          void persistDockPreference(clamped)
+        }
       }
     }).catch(() => {})
-  }, [])
+  }, [persistDockPreference])
 
   useEffect(() => {
     const handleResize = () => {
-      setNavDock(prev => clampDockToViewport(prev))
+      const previous = viewportRef.current
+      const next = { width: window.innerWidth, height: window.innerHeight }
+      viewportRef.current = next
+
+      if (!previous || previous.width === 0 || previous.height === 0) {
+        setNavDock(dock => clampDockToViewport(dock))
+        return
+      }
+
+      setNavDock(dock => clampDockToViewport(scaleDockToViewport(dock, previous, next)))
+      scheduleDockPersist()
     }
 
     window.addEventListener('resize', handleResize)
     return () => window.removeEventListener('resize', handleResize)
-  }, [])
+  }, [scheduleDockPersist])
 
   useEffect(() => {
     const handlePointerMove = (event: PointerEvent) => {
@@ -273,12 +350,11 @@ export default function Sidebar() {
   }
 
   const visibleNavItems = showRates ? navItems : navItems.filter(item => item.href !== '/dashboard/rates')
-  const isVerticalDock = navDock.height > navDock.width
 
   return (
     <>
       {/* Top bar - minimal */}
-      <div className="fixed top-0 left-0 right-0 z-30 h-14 bg-slate-950/80 backdrop-blur-md border-b border-slate-800/50">
+      <div className="fixed top-0 left-0 right-0 z-30 h-14 glass">
         <div className="flex items-center justify-between h-full px-6">
           <Link href="/dashboard" className="flex items-center gap-2.5">
             <Logo size={28} src={logoUrl} />
@@ -288,21 +364,21 @@ export default function Sidebar() {
           <div className="relative">
             <button
               onClick={() => setShowUserMenu(!showUserMenu)}
-              className="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-800/50 transition-colors"
+              className="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-muted/50 transition-colors"
             >
               <div className="w-7 h-7 rounded-full bg-gradient-to-br from-emerald-500 to-emerald-600 flex items-center justify-center">
                 <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                 </svg>
               </div>
-              <span className="text-xs text-slate-400 hidden sm:block">Account</span>
+              <span className="text-xs text-muted-foreground hidden sm:block">Account</span>
             </button>
 
             {showUserMenu && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setShowUserMenu(false)} />
-                <div className="absolute right-0 top-full mt-2 w-40 glass-card p-1 z-50 animate-fade-in-up">
-                  <Link href="/dashboard/settings" onClick={() => setShowUserMenu(false)} className="flex items-center gap-2 px-3 py-2 text-sm text-slate-300 hover:bg-slate-800/50 rounded-lg transition-colors">
+                <div className="absolute right-0 top-full mt-2 w-40 glass-thick rounded-xl p-1 z-50 animate-fade-in-up">
+                  <Link href="/dashboard/settings" onClick={() => setShowUserMenu(false)} className="flex items-center gap-2 px-3 py-2 text-sm text-foreground/90 hover:bg-muted/50 rounded-lg transition-colors">
                     Settings
                   </Link>
                   <button onClick={handleLogout} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors">
@@ -327,26 +403,26 @@ export default function Sidebar() {
         }}
         onPointerDown={startDockDrag}
       >
-        <div className={`relative h-full w-full bg-slate-900/90 backdrop-blur-xl border border-slate-700/50 rounded-2xl shadow-2xl shadow-black/40 ${interactionMode !== 'idle' ? 'ring-1 ring-emerald-500/60' : ''}`}>
-          <div className={`h-full w-full py-2 px-2 flex ${isVerticalDock ? 'flex-col' : 'flex-row flex-wrap'} items-center justify-center gap-1`}>
+        <div className={`glass relative h-full w-full rounded-2xl ${interactionMode !== 'idle' ? 'ring-1 ring-emerald-500/60' : ''}`}>
+          <div className="flex h-full w-full flex-row items-center justify-center gap-0.5 px-1 py-1">
             {visibleNavItems.map((item) => {
               const active = isActive(item.href)
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`relative flex ${isVerticalDock ? 'w-full flex-row justify-start gap-2.5 px-3' : 'flex-col gap-0.5 px-4'} items-center py-2 rounded-xl text-[10px] font-medium transition-all duration-300
+                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.625rem] font-medium transition-all duration-300
                     ${active
                       ? 'text-emerald-400 bg-emerald-500/10'
-                      : 'text-slate-500 hover:text-slate-300 hover:bg-slate-800/50'
+                      : 'text-muted-foreground/80 hover:text-foreground/90 hover:bg-muted/50'
                     }`}
                 >
                   <svg className={`w-5 h-5 transition-transform duration-300 ${active ? 'scale-110' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={active ? 2 : 1.5} d={item.icon} />
                   </svg>
-                  <span>{item.label}</span>
+                  <span className="truncate">{item.label}</span>
                   {active && (
-                    <div className={`absolute ${isVerticalDock ? 'left-1.5 top-1/2 -translate-y-1/2' : '-bottom-0.5 left-1/2 -translate-x-1/2'} w-1 h-1 rounded-full bg-emerald-400`} />
+                    <div className="absolute -bottom-0.5 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-emerald-400" />
                   )}
                 </Link>
               )

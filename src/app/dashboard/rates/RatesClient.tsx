@@ -178,31 +178,31 @@ export default function RatesClient() {
 
   return (
     <div className="p-6 lg:p-8 space-y-6 animate-fade-in-up">
-      <h1 className="text-2xl font-bold text-slate-100">Interest Rates</h1>
+      <h1 className="text-2xl font-bold text-foreground">Interest Rates</h1>
 
           {/* Federal Reserve Rates */}
           <div className="glass-card p-6 mb-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-semibold text-slate-200">Federal Reserve & Market Rates</h2>
+              <h2 className="text-xl font-semibold text-foreground">Federal Reserve & Market Rates</h2>
               {federalSource && (
-                <span className="text-sm text-slate-500">Source: {federalSource}</span>
+                <span className="text-sm text-muted-foreground/80">Source: {federalSource}</span>
               )}
             </div>
 
             {loadingFederal ? (
-              <p className="text-slate-400">Loading federal rates...</p>
+              <p className="text-muted-foreground">Loading federal rates...</p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {federalRates.map((rate) => (
                   <div
                     key={rate.id}
-                    className="bg-slate-950 rounded-lg p-4 border border-slate-700 hover:border-emerald-500/50 transition-colors"
+                    className="bg-foreground/5 rounded-lg p-4 border border-border/10 hover:border-emerald-500/50 transition-colors"
                   >
                     <div className="flex items-center justify-between mb-2">
-                      <h3 className="text-sm font-medium text-slate-300">{rate.name}</h3>
+                      <h3 className="text-sm font-medium text-foreground/90">{rate.name}</h3>
                     </div>
                     <p className="text-2xl font-bold text-emerald-400">{formatRate(rate.rate)}</p>
-                    <p className="text-xs text-slate-500 mt-1">{rate.description}</p>
+                    <p className="text-xs text-muted-foreground/80 mt-1">{rate.description}</p>
                   </div>
                 ))}
               </div>
@@ -211,13 +211,13 @@ export default function RatesClient() {
 
           {/* Local Rates Lookup */}
           <div className="glass-card p-6">
-            <h2 className="text-xl font-semibold text-slate-200 mb-4">Local Lender Rates</h2>
+            <h2 className="text-xl font-semibold text-foreground mb-4">Local Lender Rates</h2>
 
             {/* Zip Code Input */}
             <form onSubmit={handleZipCodeSubmit} className="mb-6">
               <div className="flex items-end gap-4">
                 <div className="flex-1 max-w-xs">
-                  <label htmlFor="zipCode" className="block text-sm font-medium text-slate-300 mb-1">
+                  <label htmlFor="zipCode" className="block text-sm font-medium text-foreground/90 mb-1">
                     Enter ZIP Code
                   </label>
                   <input
@@ -226,20 +226,20 @@ export default function RatesClient() {
                     value={zipCode}
                     onChange={(e) => setZipCode(e.target.value.replace(/\D/g, '').slice(0, 5))}
                     placeholder="e.g. 90210"
-                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-md text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-emerald-500 focus:border-emerald-500"
+                    className="w-full px-3 py-2 bg-input/10 border border-border/10 rounded-md text-foreground placeholder-slate-500 focus:outline-none focus:ring-emerald-500 focus:border-emerald-500"
                     maxLength={5}
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={zipCode.length !== 5 || loadingLocal}
-                  className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md  text-white bg-emerald-600 hover:bg-emerald-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 disabled:bg-slate-700 disabled:cursor-not-allowed"
+                  className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md  text-white bg-emerald-600 hover:bg-emerald-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 disabled:bg-muted disabled:cursor-not-allowed"
                 >
                   {loadingLocal ? 'Loading...' : 'Search Rates'}
                 </button>
               </div>
               {savedZipCode && savedZipCode !== zipCode && (
-                <p className="text-sm text-slate-500 mt-2">
+                <p className="text-sm text-muted-foreground/80 mt-2">
                   Your saved ZIP code: {savedZipCode}{' '}
                   <button
                     type="button"
@@ -265,15 +265,15 @@ export default function RatesClient() {
               <>
                 <div className="flex items-center justify-between mb-4">
                   <div>
-                    <span className="text-sm font-medium text-slate-300">
+                    <span className="text-sm font-medium text-foreground/90">
                       Showing rates for {localRates.zipCode}
                     </span>
-                    <span className="text-sm text-slate-500 ml-2">({localRates.region})</span>
+                    <span className="text-sm text-muted-foreground/80 ml-2">({localRates.region})</span>
                   </div>
                 </div>
 
                 {/* Category Tabs */}
-                <div className="border-b border-slate-700 mb-4">
+                <div className="border-b border-border/10 mb-4">
                   <nav className="-mb-px flex space-x-8 overflow-x-auto">
                     {categoryTabs.map((tab) => (
                       <button
@@ -282,7 +282,7 @@ export default function RatesClient() {
                         className={`whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm ${
                           activeCategory === tab.id
                             ? 'border-emerald-500 text-emerald-400'
-                            : 'border-transparent text-slate-500 hover:text-slate-300 hover:border-slate-700'
+                            : 'border-transparent text-muted-foreground/80 hover:text-foreground/90 hover:border-border/10'
                         }`}
                       >
                         {tab.label}
@@ -295,24 +295,24 @@ export default function RatesClient() {
                 {activeCategory === 'mortgage' && (
                   <div className="space-y-6">
                     <div>
-                      <h3 className="text-lg font-medium text-slate-100 mb-3">30-Year Fixed Mortgage</h3>
+                      <h3 className="text-lg font-medium text-foreground mb-3">30-Year Fixed Mortgage</h3>
                       <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y divide-slate-800">
-                          <thead className="bg-slate-950">
+                        <table className="min-w-full divide-y divide-border/10">
+                          <thead className="bg-foreground/5">
                             <tr>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Lender</th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Rate</th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">APR</th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Min. Credit Score</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Lender</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Rate</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">APR</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Min. Credit Score</th>
                             </tr>
                           </thead>
-                          <tbody className="bg-slate-900 divide-y divide-slate-800">
+                          <tbody className="divide-y divide-border/10">
                             {localRates.mortgageRates.thirtyYear.map((rate, idx) => (
                               <tr key={idx} className={idx === 0 ? 'bg-emerald-500/10' : ''}>
                                 <td className="px-4 py-3 whitespace-nowrap">
                                   <div className="flex items-center gap-2">
                                     {getLenderIcon(rate.lender.type)}
-                                    <span className="text-sm font-medium text-slate-100">{rate.lender.name}</span>
+                                    <span className="text-sm font-medium text-foreground">{rate.lender.name}</span>
                                     {idx === 0 && (
                                       <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-500/20 text-emerald-400">
                                         Best Rate
@@ -320,9 +320,9 @@ export default function RatesClient() {
                                     )}
                                   </div>
                                 </td>
-                                <td className="px-4 py-3 whitespace-nowrap text-sm font-semibold text-slate-100">{formatRate(rate.rate)}</td>
-                                <td className="px-4 py-3 whitespace-nowrap text-sm text-slate-500">{formatRate(rate.apr)}</td>
-                                <td className="px-4 py-3 whitespace-nowrap text-sm text-slate-500">{rate.minCreditScore}+</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm font-semibold text-foreground">{formatRate(rate.rate)}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-muted-foreground/80">{formatRate(rate.apr)}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-muted-foreground/80">{rate.minCreditScore}+</td>
                               </tr>
                             ))}
                           </tbody>
@@ -331,24 +331,24 @@ export default function RatesClient() {
                     </div>
 
                     <div>
-                      <h3 className="text-lg font-medium text-slate-100 mb-3">15-Year Fixed Mortgage</h3>
+                      <h3 className="text-lg font-medium text-foreground mb-3">15-Year Fixed Mortgage</h3>
                       <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y divide-slate-800">
-                          <thead className="bg-slate-950">
+                        <table className="min-w-full divide-y divide-border/10">
+                          <thead className="bg-foreground/5">
                             <tr>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Lender</th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Rate</th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">APR</th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Min. Credit Score</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Lender</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Rate</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">APR</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Min. Credit Score</th>
                             </tr>
                           </thead>
-                          <tbody className="bg-slate-900 divide-y divide-slate-800">
+                          <tbody className="divide-y divide-border/10">
                             {localRates.mortgageRates.fifteenYear.map((rate, idx) => (
                               <tr key={idx} className={idx === 0 ? 'bg-emerald-500/10' : ''}>
                                 <td className="px-4 py-3 whitespace-nowrap">
                                   <div className="flex items-center gap-2">
                                     {getLenderIcon(rate.lender.type)}
-                                    <span className="text-sm font-medium text-slate-100">{rate.lender.name}</span>
+                                    <span className="text-sm font-medium text-foreground">{rate.lender.name}</span>
                                     {idx === 0 && (
                                       <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-500/20 text-emerald-400">
                                         Best Rate
@@ -356,9 +356,9 @@ export default function RatesClient() {
                                     )}
                                   </div>
                                 </td>
-                                <td className="px-4 py-3 whitespace-nowrap text-sm font-semibold text-slate-100">{formatRate(rate.rate)}</td>
-                                <td className="px-4 py-3 whitespace-nowrap text-sm text-slate-500">{formatRate(rate.apr)}</td>
-                                <td className="px-4 py-3 whitespace-nowrap text-sm text-slate-500">{rate.minCreditScore}+</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm font-semibold text-foreground">{formatRate(rate.rate)}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-muted-foreground/80">{formatRate(rate.apr)}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-muted-foreground/80">{rate.minCreditScore}+</td>
                               </tr>
                             ))}
                           </tbody>
@@ -372,24 +372,24 @@ export default function RatesClient() {
                 {activeCategory === 'auto' && (
                   <div className="space-y-6">
                     <div>
-                      <h3 className="text-lg font-medium text-slate-100 mb-3">New Car Loans (60 months)</h3>
+                      <h3 className="text-lg font-medium text-foreground mb-3">New Car Loans (60 months)</h3>
                       <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y divide-slate-800">
-                          <thead className="bg-slate-950">
+                        <table className="min-w-full divide-y divide-border/10">
+                          <thead className="bg-foreground/5">
                             <tr>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Lender</th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Rate</th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">APR</th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Min. Credit Score</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Lender</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Rate</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">APR</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Min. Credit Score</th>
                             </tr>
                           </thead>
-                          <tbody className="bg-slate-900 divide-y divide-slate-800">
+                          <tbody className="divide-y divide-border/10">
                             {localRates.autoLoanRates.newCar.map((rate, idx) => (
                               <tr key={idx} className={idx === 0 ? 'bg-emerald-500/10' : ''}>
                                 <td className="px-4 py-3 whitespace-nowrap">
                                   <div className="flex items-center gap-2">
                                     {getLenderIcon(rate.lender.type)}
-                                    <span className="text-sm font-medium text-slate-100">{rate.lender.name}</span>
+                                    <span className="text-sm font-medium text-foreground">{rate.lender.name}</span>
                                     {idx === 0 && (
                                       <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-500/20 text-emerald-400">
                                         Best Rate
@@ -397,9 +397,9 @@ export default function RatesClient() {
                                     )}
                                   </div>
                                 </td>
-                                <td className="px-4 py-3 whitespace-nowrap text-sm font-semibold text-slate-100">{formatRate(rate.rate)}</td>
-                                <td className="px-4 py-3 whitespace-nowrap text-sm text-slate-500">{formatRate(rate.apr)}</td>
-                                <td className="px-4 py-3 whitespace-nowrap text-sm text-slate-500">{rate.minCreditScore}+</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm font-semibold text-foreground">{formatRate(rate.rate)}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-muted-foreground/80">{formatRate(rate.apr)}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-muted-foreground/80">{rate.minCreditScore}+</td>
                               </tr>
                             ))}
                           </tbody>
@@ -408,24 +408,24 @@ export default function RatesClient() {
                     </div>
 
                     <div>
-                      <h3 className="text-lg font-medium text-slate-100 mb-3">Used Car Loans (48 months)</h3>
+                      <h3 className="text-lg font-medium text-foreground mb-3">Used Car Loans (48 months)</h3>
                       <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y divide-slate-800">
-                          <thead className="bg-slate-950">
+                        <table className="min-w-full divide-y divide-border/10">
+                          <thead className="bg-foreground/5">
                             <tr>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Lender</th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Rate</th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">APR</th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Min. Credit Score</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Lender</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Rate</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">APR</th>
+                              <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Min. Credit Score</th>
                             </tr>
                           </thead>
-                          <tbody className="bg-slate-900 divide-y divide-slate-800">
+                          <tbody className="divide-y divide-border/10">
                             {localRates.autoLoanRates.usedCar.map((rate, idx) => (
                               <tr key={idx} className={idx === 0 ? 'bg-emerald-500/10' : ''}>
                                 <td className="px-4 py-3 whitespace-nowrap">
                                   <div className="flex items-center gap-2">
                                     {getLenderIcon(rate.lender.type)}
-                                    <span className="text-sm font-medium text-slate-100">{rate.lender.name}</span>
+                                    <span className="text-sm font-medium text-foreground">{rate.lender.name}</span>
                                     {idx === 0 && (
                                       <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-500/20 text-emerald-400">
                                         Best Rate
@@ -433,9 +433,9 @@ export default function RatesClient() {
                                     )}
                                   </div>
                                 </td>
-                                <td className="px-4 py-3 whitespace-nowrap text-sm font-semibold text-slate-100">{formatRate(rate.rate)}</td>
-                                <td className="px-4 py-3 whitespace-nowrap text-sm text-slate-500">{formatRate(rate.apr)}</td>
-                                <td className="px-4 py-3 whitespace-nowrap text-sm text-slate-500">{rate.minCreditScore}+</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm font-semibold text-foreground">{formatRate(rate.rate)}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-muted-foreground/80">{formatRate(rate.apr)}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-muted-foreground/80">{rate.minCreditScore}+</td>
                               </tr>
                             ))}
                           </tbody>
@@ -448,24 +448,24 @@ export default function RatesClient() {
                 {/* Personal Loan Rates */}
                 {activeCategory === 'personal' && (
                   <div>
-                    <h3 className="text-lg font-medium text-slate-100 mb-3">Personal Loans (36 months)</h3>
+                    <h3 className="text-lg font-medium text-foreground mb-3">Personal Loans (36 months)</h3>
                     <div className="overflow-x-auto">
-                      <table className="min-w-full divide-y divide-slate-800">
-                        <thead className="bg-slate-950">
+                      <table className="min-w-full divide-y divide-border/10">
+                        <thead className="bg-foreground/5">
                           <tr>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Lender</th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Rate</th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">APR</th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Min. Credit Score</th>
+                            <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Lender</th>
+                            <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Rate</th>
+                            <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">APR</th>
+                            <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Min. Credit Score</th>
                           </tr>
                         </thead>
-                        <tbody className="bg-slate-900 divide-y divide-slate-800">
+                        <tbody className="divide-y divide-border/10">
                           {localRates.personalLoanRates.map((rate, idx) => (
                             <tr key={idx} className={idx === 0 ? 'bg-emerald-500/10' : ''}>
                               <td className="px-4 py-3 whitespace-nowrap">
                                 <div className="flex items-center gap-2">
                                   {getLenderIcon(rate.lender.type)}
-                                  <span className="text-sm font-medium text-slate-100">{rate.lender.name}</span>
+                                  <span className="text-sm font-medium text-foreground">{rate.lender.name}</span>
                                   {idx === 0 && (
                                     <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-500/20 text-emerald-400">
                                       Best Rate
@@ -473,9 +473,9 @@ export default function RatesClient() {
                                   )}
                                 </div>
                               </td>
-                              <td className="px-4 py-3 whitespace-nowrap text-sm font-semibold text-slate-100">{formatRate(rate.rate)}</td>
-                              <td className="px-4 py-3 whitespace-nowrap text-sm text-slate-500">{formatRate(rate.apr)}</td>
-                              <td className="px-4 py-3 whitespace-nowrap text-sm text-slate-500">{rate.minCreditScore}+</td>
+                              <td className="px-4 py-3 whitespace-nowrap text-sm font-semibold text-foreground">{formatRate(rate.rate)}</td>
+                              <td className="px-4 py-3 whitespace-nowrap text-sm text-muted-foreground/80">{formatRate(rate.apr)}</td>
+                              <td className="px-4 py-3 whitespace-nowrap text-sm text-muted-foreground/80">{rate.minCreditScore}+</td>
                             </tr>
                           ))}
                         </tbody>
@@ -487,23 +487,23 @@ export default function RatesClient() {
                 {/* Savings Rates */}
                 {activeCategory === 'savings' && (
                   <div>
-                    <h3 className="text-lg font-medium text-slate-100 mb-3">High-Yield Savings Accounts</h3>
+                    <h3 className="text-lg font-medium text-foreground mb-3">High-Yield Savings Accounts</h3>
                     <div className="overflow-x-auto">
-                      <table className="min-w-full divide-y divide-slate-800">
-                        <thead className="bg-slate-950">
+                      <table className="min-w-full divide-y divide-border/10">
+                        <thead className="bg-foreground/5">
                           <tr>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Lender</th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">APY</th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Min. Deposit</th>
+                            <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Lender</th>
+                            <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">APY</th>
+                            <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Min. Deposit</th>
                           </tr>
                         </thead>
-                        <tbody className="bg-slate-900 divide-y divide-slate-800">
+                        <tbody className="divide-y divide-border/10">
                           {localRates.savingsRates.map((rate, idx) => (
                             <tr key={idx} className={idx === 0 ? 'bg-emerald-500/10' : ''}>
                               <td className="px-4 py-3 whitespace-nowrap">
                                 <div className="flex items-center gap-2">
                                   {getLenderIcon(rate.lender.type)}
-                                  <span className="text-sm font-medium text-slate-100">{rate.lender.name}</span>
+                                  <span className="text-sm font-medium text-foreground">{rate.lender.name}</span>
                                   {idx === 0 && (
                                     <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-500/20 text-emerald-400">
                                       Best APY
@@ -512,7 +512,7 @@ export default function RatesClient() {
                                 </div>
                               </td>
                               <td className="px-4 py-3 whitespace-nowrap text-sm font-semibold text-emerald-400">{formatRate(rate.apy)}</td>
-                              <td className="px-4 py-3 whitespace-nowrap text-sm text-slate-500">
+                              <td className="px-4 py-3 whitespace-nowrap text-sm text-muted-foreground/80">
                                 {rate.minDeposit === 0 ? 'No minimum' : formatCurrency(rate.minDeposit)}
                               </td>
                             </tr>
@@ -526,24 +526,24 @@ export default function RatesClient() {
                 {/* CD Rates */}
                 {activeCategory === 'cd' && (
                   <div>
-                    <h3 className="text-lg font-medium text-slate-100 mb-3">Certificate of Deposit (CD) Rates</h3>
+                    <h3 className="text-lg font-medium text-foreground mb-3">Certificate of Deposit (CD) Rates</h3>
                     <div className="overflow-x-auto">
-                      <table className="min-w-full divide-y divide-slate-800">
-                        <thead className="bg-slate-950">
+                      <table className="min-w-full divide-y divide-border/10">
+                        <thead className="bg-foreground/5">
                           <tr>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Lender</th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Term</th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">APY</th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Min. Deposit</th>
+                            <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Lender</th>
+                            <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Term</th>
+                            <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">APY</th>
+                            <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground/80 uppercase tracking-wider">Min. Deposit</th>
                           </tr>
                         </thead>
-                        <tbody className="bg-slate-900 divide-y divide-slate-800">
+                        <tbody className="divide-y divide-border/10">
                           {localRates.cdRates.map((rate, idx) => (
                             <tr key={idx} className={idx === 0 ? 'bg-emerald-500/10' : ''}>
                               <td className="px-4 py-3 whitespace-nowrap">
                                 <div className="flex items-center gap-2">
                                   {getLenderIcon(rate.lender.type)}
-                                  <span className="text-sm font-medium text-slate-100">{rate.lender.name}</span>
+                                  <span className="text-sm font-medium text-foreground">{rate.lender.name}</span>
                                   {idx === 0 && (
                                     <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-500/20 text-emerald-400">
                                       Best APY
@@ -551,9 +551,9 @@ export default function RatesClient() {
                                   )}
                                 </div>
                               </td>
-                              <td className="px-4 py-3 whitespace-nowrap text-sm text-slate-100">{rate.term}</td>
+                              <td className="px-4 py-3 whitespace-nowrap text-sm text-foreground">{rate.term}</td>
                               <td className="px-4 py-3 whitespace-nowrap text-sm font-semibold text-emerald-400">{formatRate(rate.apy)}</td>
-                              <td className="px-4 py-3 whitespace-nowrap text-sm text-slate-500">{formatCurrency(rate.minDeposit)}</td>
+                              <td className="px-4 py-3 whitespace-nowrap text-sm text-muted-foreground/80">{formatCurrency(rate.minDeposit)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -570,7 +570,7 @@ export default function RatesClient() {
             )}
 
             {!localRates && !loadingLocal && (
-              <div className="text-center py-8 text-slate-500">
+              <div className="text-center py-8 text-muted-foreground/80">
                 <p>Enter a ZIP code above to see local lender rates in your area.</p>
                 {savedZipCode && (
                   <button

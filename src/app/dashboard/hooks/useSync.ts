@@ -1,8 +1,10 @@
 ﻿import { useState, useEffect } from 'react'
+import { useToast } from '@/app/components/ToastProvider'
 
 export function useSync(onSyncComplete?: () => void) {
   const [syncing, setSyncing] = useState(false)
   const [initialSyncDone, setInitialSyncDone] = useState(false)
+  const showToast = useToast()
 
   const triggerSync = async (silent = false) => {
     try {
@@ -16,20 +18,20 @@ export function useSync(onSyncComplete?: () => void) {
       
       if (data.success) {
         if (!silent) {
-          alert('Sync completed successfully!')
+          showToast('Sync completed successfully', 'success')
         }
         if (onSyncComplete) {
           await onSyncComplete()
         }
       } else {
         if (!silent) {
-          alert(`Sync failed: ${data.error}`)
+          showToast(`Sync failed: ${data.error}`, 'error')
         }
       }
     } catch (err) {
       console.error('Sync error:', err)
       if (!silent) {
-        alert('Failed to sync data')
+        showToast('Failed to sync data', 'error')
       }
     } finally {
       setSyncing(false)

@@ -155,7 +155,7 @@ export async function getTransactions(
 export async function syncTransactions(
   accessToken: string,
   cursor?: string
-): Promise<{ transactions: any[], cursor: string, hasMore: boolean }> {
+): Promise<{ added: any[], modified: any[], removed: any[], cursor: string, hasMore: boolean }> {
   const client = getPlaidClient()
   
   try {
@@ -171,7 +171,9 @@ export async function syncTransactions(
     const response = await client.transactionsSync(request)
     
     return {
-      transactions: response.data.added,
+      added: response.data.added,
+      modified: response.data.modified,
+      removed: response.data.removed,
       cursor: response.data.next_cursor,
       hasMore: response.data.has_more,
     }
@@ -186,24 +188,28 @@ export async function getAllTransactionsSync(
   accessToken: string,
   cursor?: string,
   maxTransactions?: number
-): Promise<{ transactions: any[], cursor: string }> {
+): Promise<{ transactions: any[], modified: any[], removed: any[], cursor: string }> {
   const allTransactions: any[] = []
+  const modifiedTransactions: any[] = []
+  const removedTransactions: any[] = []
   let currentCursor = cursor
   let hasMore = true
   const limit = maxTransactions || 50000 // Much higher limit for historical data
   
   try {
     while (hasMore && allTransactions.length < limit) {
-      const { transactions, cursor: nextCursor, hasMore: more } = await syncTransactions(
+      const { added, modified, removed, cursor: nextCursor, hasMore: more } = await syncTransactions(
         accessToken,
         currentCursor
       )
       
-      allTransactions.push(...transactions)
+      allTransactions.push(...added)
+      modifiedTransactions.push(...modified)
+      removedTransactions.push(...removed)
       currentCursor = nextCursor
       hasMore = more
       
-      console.log(`Synced ${transactions.length} transactions (total: ${allTransactions.length}, hasMore: ${hasMore})`)
+      console.log(`Synced ${added.length} added, ${modified.length} modified, ${removed.length} removed (total added: ${allTransactions.length}, hasMore: ${hasMore})`)
       
       // Small delay to avoid rate limiting
       if (hasMore) {
@@ -215,6 +221,8 @@ export async function getAllTransactionsSync(
     
     return {
       transactions: allTransactions,
+      modified: modifiedTransactions,
+      removed: removedTransactions,
       cursor: currentCursor || '',
     }
   } catch (error) {

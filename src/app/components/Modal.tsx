@@ -75,7 +75,7 @@ export default function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black bg-opacity-50"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--scrim)] backdrop-blur-[3px]"
       onClick={handleBackdropClick}
       role="dialog"
       aria-modal="true"
@@ -84,19 +84,19 @@ export default function Modal({
       <div
         ref={modalRef}
         tabIndex={-1}
-        className={`${sizeClasses[size]} w-full glass-card-xl transform transition-all`}
+        className={`${sizeClasses[size]} w-full glass-thick rounded-[1.75rem] transform transition-all`}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-700">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border/10">
           <h2
             id="modal-title"
-            className="text-lg font-semibold text-slate-100"
+            className="text-lg font-semibold text-foreground"
           >
             {title}
           </h2>
           <button
             onClick={onClose}
-            className="p-1 text-slate-500 hover:text-slate-400 rounded-full hover:bg-slate-800 transition-colors"
+            className="p-1 text-muted-foreground/80 hover:text-muted-foreground rounded-full hover:bg-muted transition-colors"
             aria-label="Close modal"
           >
             <svg

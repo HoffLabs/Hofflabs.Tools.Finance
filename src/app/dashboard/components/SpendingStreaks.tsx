@@ -1,207 +1,279 @@
-"use client"
+'use client'
 
-import React, { useMemo } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import { formatCurrency } from '../utils/formatters'
 
-interface SpendingStreaksProps {
-  transactions: any[]
-  accounts: any[]
+interface SpendingTransaction {
+  name: string
+  amount: number
+  date: string
 }
 
-const DAY_LABELS = ['', 'Mon', '', 'Wed', '', 'Fri', '']
-const WEEKS = 53
+interface SpendingStreaksProps {
+  transactions: SpendingTransaction[]
+}
 
-interface CellData {
+interface DayCell {
   date: string
+  dow: number
   spent: number
   count: number
-  dayOfWeek: number
+  topName?: string
+  topAmount?: number
+  future: boolean
 }
 
-export default function SpendingStreaks({ transactions, accounts }: SpendingStreaksProps) {
-  const isExpense = (tx: any) => {
-    const account = accounts.find((a: any) => a.id === tx.account_id)
-    const isCreditCard = account?.type === 'credit'
-    return isCreditCard ? tx.amount < 0 : tx.amount > 0
-  }
+interface WeekColumn {
+  days: DayCell[]
+  label?: string
+}
 
-  const { grid, monthLabels, currentStreak, bestStreak, maxSpent } = useMemo(() => {
-    const now = new Date()
-    now.setHours(23, 59, 59, 999)
+const WEEKS = 53
+const DAY_LABELS = ['', 'Mon', '', 'Wed', '', 'Fri', '']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const LEVEL_CLASSES = [
+  'bg-foreground/5',
+  'bg-emerald-500/10',
+  'bg-emerald-500/20',
+  'bg-emerald-500/40',
+  'bg-emerald-500/60',
+]
 
-    // Go back to the nearest past Sunday that gives us ~1 year
-    const endDow = now.getDay()
-    const totalDays = WEEKS * 7 + endDow + 1
-    const dailySpending: Record<string, number> = {}
-    const dailyCounts: Record<string, number> = {}
-    const dateKeys: string[] = []
+const localDateKey = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 
-    for (let i = totalDays - 1; i >= 0; i--) {
-      const d = new Date(now)
-      d.setDate(d.getDate() - i)
-      const key = d.toISOString().split('T')[0]
-      dailySpending[key] = 0
-      dailyCounts[key] = 0
-      dateKeys.push(key)
-    }
+export default function SpendingStreaks({ transactions }: SpendingStreaksProps) {
+  const cardRef = useRef<HTMLDivElement>(null)
+  const [hovered, setHovered] = useState<{ cell: DayCell; x: number; y: number; width: number } | null>(null)
 
+  const { weeks, currentStreak, bestStreak, spendingDays, thresholds } = useMemo(() => {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    const todayKey = localDateKey(today)
+
+    // Exactly 53 Sunday-aligned weeks, ending on this week's Saturday.
+    const end = new Date(today)
+    end.setDate(today.getDate() + (6 - today.getDay()))
+    const start = new Date(end)
+    start.setDate(end.getDate() - (WEEKS * 7 - 1))
+    const startKey = localDateKey(start)
+    const endKey = localDateKey(end)
+
+    const daily = new Map<string, { spent: number; count: number; topName?: string; topAmount: number }>()
     transactions.forEach(tx => {
-      if (!isExpense(tx)) return
-      const key = new Date(tx.date).toISOString().split('T')[0]
-      if (key in dailySpending) {
-        dailySpending[key] += Math.abs(tx.amount)
-        dailyCounts[key]++
+      if (tx.amount <= 0) return
+      const key = tx.date.slice(0, 10)
+      if (key < startKey || key > endKey) return
+
+      const amount = Math.abs(tx.amount)
+      const entry = daily.get(key) || { spent: 0, count: 0, topAmount: 0 }
+      entry.spent += amount
+      entry.count += 1
+      if (amount > entry.topAmount) {
+        entry.topAmount = amount
+        entry.topName = tx.name
       }
+      daily.set(key, entry)
     })
 
-    // Build grid: columns = weeks, rows = days of week (0=Sun .. 6=Sat)
-    const grid: CellData[][] = []
-    let weekCol: CellData[] = []
+    const weeks: WeekColumn[] = []
+    let lastMonth = -1
+    for (let week = 0; week < WEEKS; week++) {
+      const days: DayCell[] = []
+      let label: string | undefined
 
-    dateKeys.forEach(key => {
-      const d = new Date(key)
-      const dow = d.getDay()
-      weekCol.push({ date: key, spent: dailySpending[key], count: dailyCounts[key], dayOfWeek: dow })
-      if (dow === 6) {
-        grid.push(weekCol)
-        weekCol = []
+      for (let dow = 0; dow < 7; dow++) {
+        const date = new Date(start)
+        date.setDate(start.getDate() + week * 7 + dow)
+        const key = localDateKey(date)
+        const data = daily.get(key)
+
+        if (dow === 0 && date.getMonth() !== lastMonth) {
+          label = MONTHS[date.getMonth()]
+          lastMonth = date.getMonth()
+        }
+
+        days.push({
+          date: key,
+          dow,
+          spent: data?.spent || 0,
+          count: data?.count || 0,
+          topName: data?.topName,
+          topAmount: data?.topAmount,
+          future: key > todayKey,
+        })
       }
-    })
-    if (weekCol.length > 0) {
-      while (weekCol.length < 7) {
-        weekCol.push({ date: '', spent: -1, count: 0, dayOfWeek: weekCol.length })
-      }
-      grid.push(weekCol)
+
+      weeks.push({ days, label })
     }
 
-    // Month labels
-    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-    const monthLabels: { col: number; label: string }[] = []
-    let lastMonth = -1
-    grid.forEach((col, colIdx) => {
-      for (const cell of col) {
-        if (!cell.date) continue
-        const m = new Date(cell.date).getMonth()
-        if (m !== lastMonth) {
-          monthLabels.push({ col: colIdx, label: monthNames[m] })
-          lastMonth = m
-        }
-        break
-      }
-    })
+    const nonZero = Array.from(daily.values()).map(entry => entry.spent).filter(value => value > 0).sort((a, b) => a - b)
+    const quantile = (p: number) =>
+      nonZero.length ? nonZero[Math.min(nonZero.length - 1, Math.floor(p * nonZero.length))] : 0
+    const thresholds = [quantile(0.25), quantile(0.5), quantile(0.75)]
 
-    const allSpent = Object.values(dailySpending)
-    const maxSpent = Math.max(...allSpent, 1)
-
-    // Calculate streaks
-    const sortedDays = dateKeys.slice().reverse()
+    const elapsed = weeks.flatMap(week => week.days).filter(day => day.date <= todayKey)
     let currentStreak = 0
-    for (const key of sortedDays) {
-      if (dailySpending[key] === 0) currentStreak++
+    for (let i = elapsed.length - 1; i >= 0; i--) {
+      if (elapsed[i].spent === 0) currentStreak++
       else break
     }
 
     let bestStreak = 0
-    let tempStreak = 0
-    for (const key of sortedDays) {
-      if (dailySpending[key] === 0) {
-        tempStreak++
-        bestStreak = Math.max(bestStreak, tempStreak)
+    let run = 0
+    for (const day of elapsed) {
+      if (day.spent === 0) {
+        run++
+        bestStreak = Math.max(bestStreak, run)
       } else {
-        tempStreak = 0
+        run = 0
       }
     }
 
-    return { grid, monthLabels, currentStreak, bestStreak, maxSpent }
-  }, [transactions, accounts])
+    return { weeks, currentStreak, bestStreak, spendingDays: nonZero.length, thresholds }
+  }, [transactions])
 
-  const getHeatColor = (spent: number) => {
-    if (spent < 0) return 'bg-transparent'
-    if (spent === 0) return 'bg-[#161b22]'           // darkest — no activity
-    const ratio = spent / maxSpent
-    if (ratio < 0.25) return 'bg-[#0e4429]'          // level 1
-    if (ratio < 0.5) return 'bg-[#006d32]'           // level 2
-    if (ratio < 0.75) return 'bg-[#26a641]'          // level 3
-    return 'bg-[#39d353]'                             // level 4 — most activity
+  const levelFor = (spent: number) => {
+    if (spent <= 0) return 0
+    if (spent <= thresholds[0]) return 1
+    if (spent <= thresholds[1]) return 2
+    if (spent <= thresholds[2]) return 3
+    return 4
   }
 
-  const formatTip = (cell: CellData) => {
-    if (!cell.date) return ''
-    const d = new Date(cell.date)
-    const label = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', weekday: 'short' })
-    if (cell.count === 0) return `${label}: No spending`
+  const showCell = (cell: DayCell, clientX: number, clientY: number) => {
+    const rect = cardRef.current?.getBoundingClientRect()
+    if (!rect) return
+    setHovered({ cell, x: clientX - rect.left, y: clientY - rect.top, width: rect.width })
+  }
+
+  const cellLabel = (cell: DayCell) => {
+    const date = new Date(`${cell.date}T12:00:00`).toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    })
+    if (cell.future) return `${date}: future day`
+    if (cell.count === 0) return `${date}: no spending`
     const txLabel = cell.count === 1 ? '1 transaction' : `${cell.count} transactions`
-    return `${label}: ${formatCurrency(cell.spent)} (${txLabel})`
+    return `${date}: ${formatCurrency(cell.spent)} (${txLabel})`
   }
-
-  const colCount = grid.length
 
   return (
-    <div className="glass-card p-4 sm:p-5 animate-fade-in-up">
-      <div className="flex items-center justify-between mb-2 sm:mb-3">
-        <h3 className="text-xs sm:text-sm font-semibold text-slate-300 uppercase tracking-wider">Spending Activity</h3>
+    <div ref={cardRef} className="glass-card relative p-3 sm:p-4 animate-fade-in-up">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-foreground/90">Spending Activity</h3>
+          <span className="rounded-full bg-foreground/5 px-2 py-0.5 text-[0.5625rem] font-medium text-muted-foreground/70">
+            {spendingDays} spending days · last 53 weeks
+          </span>
+        </div>
         <div className="flex items-center gap-1.5">
           {currentStreak > 0 && (
-            <span className="text-[10px] font-medium text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded-full">{currentStreak}d streak</span>
+            <span className="rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[0.5625rem] font-medium text-emerald-300">
+              {currentStreak}d no-spend streak
+            </span>
           )}
           {bestStreak > currentStreak && (
-            <span className="text-[10px] font-medium text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded-full">Best: {bestStreak}d</span>
+            <span className="rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[0.5625rem] font-medium text-amber-300">
+              Best {bestStreak}d
+            </span>
           )}
         </div>
       </div>
 
-      {/* GitHub-style contribution graph — cells fill full width */}
-      <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: `20px repeat(${colCount}, 1fr)`,
-          gap: '2px',
-          minWidth: '600px',
-        }}
-      >
-        {/* Month labels row */}
-        <div />
-        {grid.map((_, colIdx) => {
-          const label = monthLabels.find(m => m.col === colIdx)
-          return (
-            <div key={colIdx} className="flex items-end justify-center overflow-hidden">
-              {label && <span className="text-[9px] text-slate-500 leading-none whitespace-nowrap">{label.label}</span>}
-            </div>
-          )
-        })}
+      <div className="overflow-x-auto">
+        <div className="min-w-[640px]">
+          <div
+            className="grid gap-[2px]"
+            onMouseLeave={() => setHovered(null)}
+            style={{ gridTemplateColumns: `20px repeat(${WEEKS}, minmax(0, 1fr))` }}
+          >
+            <div />
+            {weeks.map((week, index) => (
+              <div key={`month-${index}`} className="flex items-end justify-center overflow-hidden">
+                {week.label && (
+                  <span className="whitespace-nowrap text-[0.5rem] leading-none text-muted-foreground/60">
+                    {week.label}
+                  </span>
+                )}
+              </div>
+            ))}
 
-        {/* Grid cells — 7 rows x colCount columns */}
-        {[0, 1, 2, 3, 4, 5, 6].map(dow => (
-          <React.Fragment key={dow}>
-            <span className="text-right text-[9px] text-slate-600 self-center pr-0.5 leading-none">{DAY_LABELS[dow]}</span>
-            {grid.map((col, colIdx) => {
-              const cell = col.find(c => c.dayOfWeek === dow)
-              if (!cell || cell.spent < 0) {
-                return <div key={`${dow}-${colIdx}`} className="aspect-square rounded-[2px]" />
-              }
-              return (
-                <div
-                  key={`${dow}-${colIdx}`}
-                  className={`aspect-square rounded-[2px] ${getHeatColor(cell.spent)} transition-all hover:scale-[1.5] hover:z-10 cursor-default`}
-                  title={formatTip(cell)}
-                />
-              )
+            {[0, 1, 2, 3, 4, 5, 6].map(dow => (
+              <React.Fragment key={`dow-${dow}`}>
+                <span className="self-center pr-0.5 text-right text-[0.5rem] leading-none text-muted-foreground/50">
+                  {DAY_LABELS[dow]}
+                </span>
+                {weeks.map((week, col) => {
+                  const cell = week.days[dow]
+                  const level = levelFor(cell.spent)
+                  return (
+                    <div
+                      key={`${col}-${dow}`}
+                      role="gridcell"
+                      tabIndex={0}
+                      aria-label={cellLabel(cell)}
+                      title={cellLabel(cell)}
+                      className={`aspect-square rounded-[2px] transition-transform duration-150 hover:z-10 hover:scale-[1.6] focus:z-10 focus:scale-[1.6] focus:outline-none ${cell.future ? 'bg-foreground/[0.02]' : LEVEL_CLASSES[level]}`}
+                      onMouseEnter={(event) => showCell(cell, event.clientX, event.clientY)}
+                      onMouseMove={(event) => showCell(cell, event.clientX, event.clientY)}
+                      onFocus={(event) => {
+                        const rect = event.currentTarget.getBoundingClientRect()
+                        showCell(cell, rect.left + rect.width / 2, rect.top)
+                      }}
+                      onClick={(event) => showCell(cell, event.clientX, event.clientY)}
+                    />
+                  )
+                })}
+              </React.Fragment>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {hovered && (
+        <div
+          className="pointer-events-none absolute z-20 w-56 -translate-x-1/2 -translate-y-[calc(100%+8px)] rounded-xl border border-border/15 bg-popover/95 p-2.5 text-[0.625rem] shadow-xl backdrop-blur"
+          style={{
+            left: Math.max(150, Math.min(hovered.x, hovered.width - 150)),
+            top: hovered.y,
+          }}
+        >
+          <p className="font-semibold text-foreground">
+            {new Date(`${hovered.cell.date}T12:00:00`).toLocaleDateString('en-US', {
+              weekday: 'short',
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
             })}
-          </React.Fragment>
-        ))}
-      </div>
-      </div>
+          </p>
+          {hovered.cell.future ? (
+            <p className="text-muted-foreground/80">Future day</p>
+          ) : hovered.cell.count === 0 ? (
+            <p className="text-muted-foreground/80">No spending</p>
+          ) : (
+            <>
+              <p className="text-muted-foreground/80">
+                {formatCurrency(hovered.cell.spent)} · {hovered.cell.count} {hovered.cell.count === 1 ? 'transaction' : 'transactions'}
+              </p>
+              {hovered.cell.topName && (
+                <p className="mt-0.5 line-clamp-2 text-muted-foreground/60">
+                  Largest: {hovered.cell.topName} ({formatCurrency(hovered.cell.topAmount || 0)})
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
-      {/* Legend */}
-      <div className="flex items-center justify-end gap-1.5 mt-2 sm:mt-3">
-        <span className="text-[10px] text-slate-600">Less</span>
-        <div className="w-[10px] h-[10px] rounded-[2px] bg-[#161b22]" />
-        <div className="w-[10px] h-[10px] rounded-[2px] bg-[#0e4429]" />
-        <div className="w-[10px] h-[10px] rounded-[2px] bg-[#006d32]" />
-        <div className="w-[10px] h-[10px] rounded-[2px] bg-[#26a641]" />
-        <div className="w-[10px] h-[10px] rounded-[2px] bg-[#39d353]" />
-        <span className="text-[10px] text-slate-600">More</span>
+      <div className="mt-2 flex items-center justify-end gap-1.5">
+        <span className="text-[0.5625rem] text-muted-foreground/60">Less</span>
+        {LEVEL_CLASSES.map(className => (
+          <div key={className} className={`h-2.5 w-2.5 rounded-[2px] ${className}`} />
+        ))}
+        <span className="text-[0.5625rem] text-muted-foreground/60">More</span>
       </div>
     </div>
   )

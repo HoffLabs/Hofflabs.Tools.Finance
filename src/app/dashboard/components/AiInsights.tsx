@@ -88,14 +88,14 @@ export default function AiInsights({
         </div>
         <div>
           <h3 className="text-base font-semibold text-purple-400">AI-Powered Insights</h3>
-          <p className="text-xs text-slate-500">The brutal truth about your spending</p>
+          <p className="text-xs text-muted-foreground/80">The brutal truth about your spending</p>
         </div>
       </div>
       
       <div className="space-y-3">
         {insights.map((insight, i) => (
-          <div key={i} className="flex items-start gap-2 p-3 bg-slate-800/30 rounded-lg border border-slate-700/50">
-            <span className="text-sm text-slate-200 leading-relaxed">{insight}</span>
+          <div key={i} className="flex items-start gap-2 p-3 bg-muted/30 rounded-lg border border-border/10">
+            <span className="text-sm text-foreground leading-relaxed">{insight}</span>
           </div>
         ))}
       </div>

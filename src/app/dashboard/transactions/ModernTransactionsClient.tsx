@@ -1,15 +1,16 @@
 "use client"
 
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react'
 import { formatCurrency, formatDate, getTimeCost } from '../utils/formatters'
 import { autoCategorize, CATEGORIES } from '@/lib/utils/autoCategorizer'
+import MultiSelectDropdown from '../components/MultiSelectDropdown'
 
 const CATEGORY_COLORS: Record<string, string> = {
   'Housing': 'from-blue-500 to-blue-400', 'Utilities': 'from-amber-500 to-amber-400',
   'Groceries': 'from-emerald-500 to-emerald-400', 'Dining': 'from-orange-500 to-orange-400',
   'Transportation': 'from-cyan-500 to-cyan-400', 'Shopping': 'from-pink-500 to-pink-400',
   'Entertainment': 'from-purple-500 to-purple-400', 'Healthcare': 'from-rose-500 to-rose-400',
-  'Insurance': 'from-slate-500 to-slate-400', 'Subscriptions': 'from-violet-500 to-violet-400',
+  'Insurance': 'from-muted-foreground/50 to-muted-foreground/30', 'Subscriptions': 'from-violet-500 to-violet-400',
   'Education': 'from-indigo-500 to-indigo-400', 'Fitness': 'from-lime-500 to-lime-400',
   'Travel': 'from-sky-500 to-sky-400', 'Personal Care': 'from-fuchsia-500 to-fuchsia-400',
   'Pets': 'from-yellow-500 to-yellow-400', 'Transfer': 'from-gray-500 to-gray-400',
@@ -21,10 +22,33 @@ const CATEGORY_COLORS: Record<string, string> = {
   'Taxes': 'from-amber-600 to-amber-500',
   'Professional Services': 'from-teal-600 to-teal-500',
   'Outdoor & Recreation': 'from-green-600 to-green-500',
-  'Uncategorized': 'from-slate-600 to-slate-500',
+  'Uncategorized': 'from-muted-foreground/60 to-muted-foreground/40',
 }
 
 const PAGE_SIZE = 50
+
+function timeframeCutoff(timeframe: string): Date | null {
+  if (timeframe === 'all') return null
+  const now = new Date()
+  if (timeframe === 'weekly') {
+    const day = now.getDay()
+    const diff = now.getDate() - day + (day === 0 ? -6 : 1)
+    return new Date(now.getFullYear(), now.getMonth(), diff)
+  }
+  if (timeframe === 'monthly') return new Date(now.getFullYear(), now.getMonth(), 1)
+  if (timeframe === 'yearly') return new Date(now.getFullYear(), 0, 1)
+  if (timeframe.startsWith('last_')) {
+    const days = parseInt(timeframe.replace('last_', ''))
+    const date = new Date()
+    date.setDate(date.getDate() - days)
+    return date
+  }
+  return null
+}
+
+function localDateKey(date: Date): string {
+  return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0")
+}
 
 export default function ModernTransactionsClient({ userId }: { userId: string }) {
   const [transactions, setTransactions] = useState<any[]>([])
@@ -32,13 +56,16 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
   const [merchantOverrides, setMerchantOverrides] = useState<Map<string, string>>(new Map())
   const [monthlyIncome, setMonthlyIncome] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [showAllCategories, setShowAllCategories] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [timeframe, setTimeframe] = useState('all')
   const [selectedType, setSelectedType] = useState<'all' | 'spending' | 'income'>('all')
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
-  const [selectedAccount, setSelectedAccount] = useState<string>('all')
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([])
+  const [selectedAccounts, setSelectedAccounts] = useState<string[]>([])
+  const [sortBy, setSortBy] = useState('date_desc')
+  const [sortLoaded, setSortLoaded] = useState(false)
   const [minAmount, setMinAmount] = useState('')
   const [maxAmount, setMaxAmount] = useState('')
   const [showCategoryPanel, setShowCategoryPanel] = useState(true)
@@ -50,7 +77,6 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
   const [aiCategorizing, setAiCategorizing] = useState(false)
   const [aiProgress, setAiProgress] = useState<{ current: number; total: number; phase: string } | null>(null)
   const lastClickedIndexRef = useRef<number>(-1)
-  const [loadingAll, setLoadingAll] = useState(false)
   
   // Pagination state
   const [hasMore, setHasMore] = useState(true)
@@ -65,6 +91,25 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
     transaction_count: number
     category_breakdown: Array<{ name: string; spent: number; count: number }>
   } | null>(null)
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem('txn_sort')
+      if (stored) setSortBy(stored)
+    } catch {
+      // Ignore unavailable storage.
+    }
+    setSortLoaded(true)
+  }, [])
+
+  useEffect(() => {
+    if (!sortLoaded) return
+    try {
+      localStorage.setItem('txn_sort', sortBy)
+    } catch {
+      // Ignore unavailable storage.
+    }
+  }, [sortBy, sortLoaded])
 
   // --- SessionStorage cache helpers ---
   const CACHE_KEY = 'txn_cache'
@@ -89,31 +134,57 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
     } catch { return null }
   }, [])
 
+  const deferredSearch = useDeferredValue(searchQuery)
+  const deferredMin = useDeferredValue(minAmount)
+  const deferredMax = useDeferredValue(maxAmount)
+
+  const buildTransactionParams = useCallback((offset: number, limit: number) => {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset), sort: sortBy })
+    const cutoff = timeframeCutoff(timeframe)
+    if (cutoff) params.set("start_date", localDateKey(cutoff))
+    selectedAccounts.forEach(id => params.append('account_id', id))
+    selectedCategories.forEach(category => params.append('category', category))
+    const query = deferredSearch.trim()
+    if (query) params.set('q', query)
+    if (deferredMin) params.set('min_amount', deferredMin)
+    if (deferredMax) params.set('max_amount', deferredMax)
+    if (selectedType !== 'all') params.set('type', selectedType)
+    return params.toString()
+  }, [timeframe, selectedAccounts, selectedCategories, deferredSearch, deferredMin, deferredMax, selectedType, sortBy])
+
   // Fetch transactions with pagination
-  const fetchTransactions = useCallback(async (offset = 0, append = false) => {
+  const fetchTransactions = useCallback(async (offset = 0, append = false, background = false) => {
     try {
-      if (offset === 0) setLoading(true)
+      if (background) setRefreshing(true)
+      else if (offset === 0) setLoading(true)
       else setLoadingMore(true)
-      
-      const res = await fetch(`/api/transactions?limit=${PAGE_SIZE}&offset=${offset}`)
+
+      const res = await fetch(`/api/transactions?${buildTransactionParams(offset, PAGE_SIZE)}`)
       if (res.ok) {
         const data = await res.json()
         const newTx = data.data.transactions || []
         setTransactions(append ? (prev => [...prev, ...newTx]) : () => newTx)
         setHasMore(data.data.hasMore)
         setTotalCount(data.data.total)
-        // Cache first page only
-        if (offset === 0) {
-          writeCache('transactions', { transactions: newTx, hasMore: data.data.hasMore, total: data.data.total })
-        }
       }
     } catch (err) {
       console.error('Error fetching transactions:', err)
     } finally {
-      setLoading(false)
-      setLoadingMore(false)
+      if (background) setRefreshing(false)
+      else {
+        setLoading(false)
+        setLoadingMore(false)
+      }
     }
-  }, [writeCache])
+  }, [buildTransactionParams])
+
+  const firstFilterFetch = useRef(true)
+
+  useEffect(() => {
+    const background = !firstFilterFetch.current
+    firstFilterFetch.current = false
+    void fetchTransactions(0, false, background)
+  }, [fetchTransactions])
 
   // Load more transactions
   const loadMore = useCallback(() => {
@@ -122,32 +193,9 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
     }
   }, [loadingMore, hasMore, transactions.length, fetchTransactions])
 
-  // Load all transactions at once
-  const loadAll = useCallback(async () => {
-    if (!hasMore || loadingAll) return
-    setLoadingAll(true)
-    try {
-      let offset = transactions.length
-      let more = true
-      while (more) {
-        const res = await fetch(`/api/transactions?limit=200&offset=${offset}`)
-        if (!res.ok) break
-        const data = await res.json()
-        const newTx = data.data.transactions || []
-        if (newTx.length > 0) {
-          setTransactions(prev => [...prev, ...newTx])
-          offset += newTx.length
-        }
-        more = data.data.hasMore
-        setHasMore(data.data.hasMore)
-        setTotalCount(data.data.total)
-      }
-    } catch (err) {
-      console.error('Error loading all transactions:', err)
-    } finally {
-      setLoadingAll(false)
-    }
-  }, [hasMore, loadingAll, transactions.length])
+  useEffect(() => {
+    if (window.innerWidth < 768) setShowCategoryPanel(false)
+  }, [])
 
   // Intersection observer for infinite scroll
   useEffect(() => {
@@ -169,19 +217,11 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
 
   useEffect(() => {
     // Restore from cache instantly to avoid loading flash
-    const cachedTx = readCache<{ transactions: any[]; hasMore: boolean; total: number }>('transactions')
     const cachedAccounts = readCache<any[]>('accounts')
     const cachedOverrides = readCache<Array<{ merchant_name: string; category: string }>>('overrides')
     const cachedStats = readCache<any>('stats_all')
     const cachedIncome = readCache<number>('monthlyIncome')
 
-    let hasCached = false
-    if (cachedTx) {
-      setTransactions(cachedTx.transactions)
-      setHasMore(cachedTx.hasMore)
-      setTotalCount(cachedTx.total)
-      hasCached = true
-    }
     if (cachedAccounts) setAccounts(cachedAccounts)
     if (cachedOverrides) {
       const map = new Map<string, string>()
@@ -190,7 +230,6 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
     }
     if (cachedStats) setServerStats(cachedStats)
     if (cachedIncome) setMonthlyIncome(cachedIncome)
-    if (hasCached) setLoading(false)
 
     // Then refresh in background
     const fetchData = async () => {
@@ -236,14 +275,13 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
           writeCache('stats_all', statsData.data)
         }
         
-        await fetchTransactions(0, false)
       } catch (err) {
         console.error('Error fetching data:', err)
         setLoading(false)
       }
     }
     fetchData()
-  }, [fetchTransactions, readCache, writeCache])
+  }, [readCache, writeCache])
   
   // Refetch stats when timeframe changes (but not on initial load)
   const [initialLoadDone, setInitialLoadDone] = useState(false)
@@ -271,15 +309,7 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
     return account ? account.name : 'Unknown'
   }
 
-  const getAccountType = (accountId: string) => {
-    const account = accounts.find(a => a.id === accountId)
-    return account?.type || 'depository'
-  }
-
-  const isExpense = (tx: any) => {
-    const isCreditCard = getAccountType(tx.account_id) === 'credit'
-    return isCreditCard ? tx.amount < 0 : tx.amount > 0
-  }
+  const isExpense = (tx: any) => tx.amount > 0
 
   const getCategory = (tx: any) => autoCategorize(tx.name, merchantOverrides)
 
@@ -310,63 +340,69 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
   // Filter transactions
   const filteredTx = useMemo(() => {
     const cutoff = getTimeframeCutoff()
+    const cutoffKey = cutoff ? localDateKey(cutoff) : null
+    const query = deferredSearch.trim().toLowerCase()
+    const min = deferredMin ? Number(deferredMin) : null
+    const max = deferredMax ? Number(deferredMax) : null
+    const accountFilter = selectedAccounts.length ? new Set(selectedAccounts) : null
+    const categoryFilter = selectedCategories.length ? new Set(selectedCategories) : null
+
     return transactions.filter(tx => {
-      if (searchQuery && !tx.name.toLowerCase().includes(searchQuery.toLowerCase())) return false
+      if (query && !tx.name.toLowerCase().includes(query)) return false
+      if (cutoffKey && tx.date.slice(0, 10) < cutoffKey) return false
 
-      if (cutoff) {
-        const txDate = new Date(tx.date)
-        if (txDate < cutoff) return false
-      }
+      const expense = tx.amount > 0
+      if (selectedType === 'spending' && !expense) return false
+      if (selectedType === 'income' && expense) return false
 
-      if (selectedType !== 'all') {
-        const expense = isExpense(tx)
-        if (selectedType === 'spending' && !expense) return false
-        if (selectedType === 'income' && expense) return false
-      }
+      if (accountFilter && !accountFilter.has(tx.account_id)) return false
+      if (categoryFilter && !categoryFilter.has(getCategory(tx))) return false
 
-      if (selectedCategory) {
-        const cat = getCategory(tx)
-        if (cat !== selectedCategory) return false
-      }
-
-      if (selectedAccount !== 'all' && tx.account_id !== selectedAccount) return false
-
-      const amt = Math.abs(tx.amount)
-      if (minAmount && amt < parseFloat(minAmount)) return false
-      if (maxAmount && amt > parseFloat(maxAmount)) return false
+      const amount = Math.abs(tx.amount)
+      if (min !== null && amount < min) return false
+      if (max !== null && amount > max) return false
 
       return true
     })
-  }, [transactions, searchQuery, timeframe, getTimeframeCutoff, selectedType, selectedCategory, selectedAccount, minAmount, maxAmount, merchantOverrides])
+  }, [transactions, deferredSearch, deferredMin, deferredMax, getTimeframeCutoff, selectedType, selectedAccounts, selectedCategories, merchantOverrides])
 
-  // Category breakdown for filtered transactions
-  const categoryBreakdown = useMemo(() => {
-    const cats: Record<string, { spent: number; count: number }> = {}
-    filteredTx.forEach(tx => {
-      if (!isExpense(tx)) return
-      const cat = getCategory(tx)
-      if (!cats[cat]) cats[cat] = { spent: 0, count: 0 }
-      cats[cat].spent += Math.abs(tx.amount)
-      cats[cat].count += 1
+  const sortedTx = useMemo(() => {
+    const copy = [...filteredTx]
+    switch (sortBy) {
+      case 'date_asc':
+        return copy.sort((a, b) => a.date.localeCompare(b.date))
+      case 'amount_desc':
+        return copy.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
+      case 'amount_asc':
+        return copy.sort((a, b) => Math.abs(a.amount) - Math.abs(b.amount))
+      case 'merchant_asc':
+        return copy.sort((a, b) => a.name.localeCompare(b.name))
+      case 'merchant_desc':
+        return copy.sort((a, b) => b.name.localeCompare(a.name))
+      default:
+        return copy.sort((a, b) => b.date.localeCompare(a.date))
+    }
+  }, [filteredTx, sortBy])
+
+  const isDateSort = sortBy === 'date_desc' || sortBy === 'date_asc'
+
+  const grouped = useMemo(() => {
+    if (!isDateSort) return null
+    const map = new Map<string, any[]>()
+    sortedTx.forEach(tx => {
+      const key = tx.date.slice(0, 10)
+      const existing = map.get(key)
+      if (existing) existing.push(tx)
+      else map.set(key, [tx])
     })
-    return Object.entries(cats)
-      .map(([name, data]) => ({ name, ...data }))
-      .sort((a, b) => b.spent - a.spent)
-  }, [filteredTx, merchantOverrides])
+    const dates = Array.from(map.keys()).sort((a, b) =>
+      sortBy === 'date_desc' ? b.localeCompare(a) : a.localeCompare(b)
+    )
+    return { map, dates }
+  }, [sortedTx, isDateSort, sortBy])
 
-  // Group by date
-  const groupedByDate: Record<string, any[]> = {}
-  filteredTx.forEach(tx => {
-    const date = new Date(tx.date).toLocaleDateString('en-US', {
-      weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'
-    })
-    if (!groupedByDate[date]) groupedByDate[date] = []
-    groupedByDate[date].push(tx)
-  })
-
-  const dates = Object.keys(groupedByDate).sort((a, b) =>
-    new Date(b).getTime() - new Date(a).getTime()
-  )
+  const groupedByDate = grouped?.map
+  const dates = grouped?.dates ?? []
 
   // Use server-computed all-time stats (much more efficient)
   const totalSpending = serverStats?.total_spent || 0
@@ -375,6 +411,38 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
   
   // Use server-computed category breakdown for the panel
   const serverCategoryBreakdown = serverStats?.category_breakdown || []
+
+  const accountOptions = useMemo(
+    () => accounts.map(account => ({ value: account.id, label: account.name })),
+    [accounts],
+  )
+
+  const categoryOptions = useMemo(() => {
+    const names = new Set<string>([...CATEGORIES, 'Uncategorized'])
+    serverCategoryBreakdown.forEach(category => names.add(category.name))
+    return Array.from(names)
+      .sort((a, b) => a.localeCompare(b))
+      .map(name => ({ value: name, label: name }))
+  }, [serverCategoryBreakdown])
+
+  const hasFilters = Boolean(
+    searchQuery || minAmount || maxAmount || selectedAccounts.length || selectedCategories.length || selectedType !== 'all'
+  )
+
+  const clearFilters = () => {
+    setSearchQuery('')
+    setMinAmount('')
+    setMaxAmount('')
+    setSelectedAccounts([])
+    setSelectedCategories([])
+    setSelectedType('all')
+  }
+
+  const toggleCategory = (name: string) => {
+    setSelectedCategories(prev =>
+      prev.includes(name) ? prev.filter(category => category !== name) : [...prev, name]
+    )
+  }
 
   // Category override handler
   const handleCategoryOverride = async (txName: string, newCategory: string) => {
@@ -536,14 +604,9 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
 
   // Build a flat list of tx ids in display order for shift-click range selection
   const flatTxIds = useMemo(() => {
-    const ids: string[] = []
-    for (const date of dates) {
-      for (const tx of groupedByDate[date]) {
-        ids.push(tx.id)
-      }
-    }
-    return ids
-  }, [dates, groupedByDate])
+    if (!grouped) return sortedTx.map(tx => tx.id)
+    return grouped.dates.flatMap(date => (grouped.map.get(date) || []).map(tx => tx.id))
+  }, [grouped, sortedTx])
 
   const handleTxClick = (txId: string, e: React.MouseEvent) => {
     const currentIndex = flatTxIds.indexOf(txId)
@@ -598,30 +661,50 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
     }
   }
 
+  const renderTransactionRow = (tx: any) => {
+    const expense = tx.amount > 0
+    const amount = Math.abs(tx.amount)
+    return (
+      <TransactionRow
+        key={tx.id}
+        tx={tx}
+        expense={expense}
+        amount={amount}
+        category={getCategory(tx)}
+        accountName={getAccountName(tx.account_id)}
+        monthlyIncome={monthlyIncome}
+        showTimeCost={showTimeCost}
+        selected={selectedTxIds.has(tx.id)}
+        onRowClick={(e) => handleTxClick(tx.id, e)}
+        onCategoryChange={handleCategoryOverride}
+      />
+    )
+  }
+
   if (loading) {
     return (
-      <div className="w-full p-6 lg:p-8">
+      <div className="w-full p-4 sm:p-6 lg:p-8">
         <div className="animate-pulse space-y-4">
-          <div className="h-8 bg-slate-800 rounded w-1/4"></div>
-          <div className="h-64 bg-slate-800 rounded"></div>
+          <div className="h-8 bg-muted rounded w-1/4"></div>
+          <div className="h-64 bg-muted rounded"></div>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="w-full p-6 lg:p-8 space-y-6">
+    <div className="w-full p-4 sm:p-6 lg:p-8 space-y-4 sm:space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-emerald-400">Your Money Flow</h1>
-          <p className="text-sm text-slate-500 mt-1">{totalCount.toLocaleString()} transactions</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-emerald-400">Transactions</h1>
+          <p className="text-sm text-muted-foreground/80 mt-1">{totalCount.toLocaleString()} transactions</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <select
             value={timeframe}
             onChange={(e) => setTimeframe(e.target.value)}
-            className="px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+            className="px-3 py-1.5 bg-input/10 border border-border/10 rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
           >
             <optgroup label="Calendar">
               <option value="weekly">This Week</option>
@@ -639,7 +722,7 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
           <button
             onClick={() => setShowCustomize(!showCustomize)}
             className={`btn-ghost text-sm flex items-center gap-1.5 border ${
-              showCustomize ? 'border-emerald-500 text-emerald-400' : 'border-slate-700'
+              showCustomize ? 'border-emerald-500 text-emerald-400' : 'border-border/10'
             }`}
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -653,7 +736,7 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
       {/* Customize panel */}
       {showCustomize && (
         <div className="glass-card p-4 animate-fade-in-up">
-          <p className="text-xs font-medium text-slate-400 uppercase tracking-wider mb-3">Toggle sections:</p>
+          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">Toggle sections:</p>
           <div className="flex flex-wrap gap-2">
             {[
               { key: 'stats', label: 'Quick Stats', state: showStats, set: setShowStats },
@@ -666,7 +749,7 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all border ${
                   item.state
                     ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
-                    : 'bg-slate-800/50 border-slate-700 text-slate-500'
+                    : 'bg-muted/50 border-border/10 text-muted-foreground/80'
                 }`}
               >
                 {item.state ? '\u2713' : '\u25cb'} {item.label}
@@ -683,20 +766,20 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
           {showStats && (
             <div className="flex items-center gap-4 flex-wrap">
               <div className="flex items-center gap-1.5">
-                <span className="text-xs text-slate-500">Spent</span>
+                <span className="text-xs text-muted-foreground/80">Spent</span>
                 <span className="text-sm font-bold text-rose-400">{formatCurrency(totalSpending)}</span>
               </div>
-              <div className="w-px h-4 bg-slate-700 hidden sm:block" />
+              <div className="w-px h-4 bg-muted hidden sm:block" />
               <div className="flex items-center gap-1.5">
-                <span className="text-xs text-slate-500">Income</span>
+                <span className="text-xs text-muted-foreground/80">Income</span>
                 <span className="text-sm font-bold text-emerald-400">{formatCurrency(totalIncome)}</span>
               </div>
-              <div className="w-px h-4 bg-slate-700 hidden sm:block" />
+              <div className="w-px h-4 bg-muted hidden sm:block" />
               <div className="flex items-center gap-1.5">
-                <span className="text-xs text-slate-500">Avg</span>
+                <span className="text-xs text-muted-foreground/80">Avg</span>
                 <span className="text-sm font-bold text-blue-400">{formatCurrency(avgTransaction)}</span>
               </div>
-              <span className="text-[10px] text-slate-600 ml-auto">
+              <span className="text-[0.625rem] text-muted-foreground/60 ml-auto">
                 {{ weekly: 'This week', monthly: 'This month', yearly: 'This year', last_7: 'Last 7 days', last_30: 'Last 30 days', last_90: 'Last 90 days', last_365: 'Last 365 days', all: 'All time' }[timeframe] || 'All time'}
               </span>
             </div>
@@ -705,12 +788,12 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
           {/* Category breakdown - expandable 2-col grid */}
           {showCategoryPanel && serverCategoryBreakdown.length > 0 && (
             <>
-              {showStats && <div className="border-t border-slate-700/50" />}
+              {showStats && <div className="border-t border-border/10" />}
               <div className="flex items-center justify-between">
-                <h3 className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Categories</h3>
+                <h3 className="text-[0.625rem] font-semibold text-muted-foreground/80 uppercase tracking-wider">Categories</h3>
                 <div className="flex items-center gap-2">
-                  {selectedCategory && (
-                    <button onClick={() => setSelectedCategory(null)} className="text-[10px] text-emerald-400 hover:text-emerald-300">
+                  {selectedCategories.length > 0 && (
+                    <button onClick={() => setSelectedCategories([])} className="text-[0.625rem] text-emerald-400 hover:text-emerald-300">
                       Clear
                     </button>
                   )}
@@ -723,22 +806,22 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
                   return (
                     <button
                       key={cat.name}
-                      onClick={() => setSelectedCategory(selectedCategory === cat.name ? null : cat.name)}
+                      onClick={() => toggleCategory(cat.name)}
                       className={`text-left ${
-                        selectedCategory === cat.name ? 'opacity-100' : selectedCategory ? 'opacity-40 hover:opacity-70' : 'opacity-100'
+                        selectedCategories.length === 0 || selectedCategories.includes(cat.name) ? 'opacity-100' : 'opacity-40 hover:opacity-70'
                       } transition-opacity`}
                     >
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <div className={`w-2 h-2 rounded-full bg-gradient-to-r ${CATEGORY_COLORS[cat.name] || 'from-slate-500 to-slate-400'} flex-shrink-0`} />
-                          <span className="text-xs text-slate-300 truncate">{cat.name}</span>
-                          <span className="text-[10px] text-slate-600">{cat.count}</span>
+                          <div className={`w-2 h-2 rounded-full bg-gradient-to-r ${CATEGORY_COLORS[cat.name] || 'from-muted-foreground/50 to-muted-foreground/30'} flex-shrink-0`} />
+                          <span className="text-xs text-foreground/90 truncate">{cat.name}</span>
+                          <span className="text-[0.625rem] text-muted-foreground/60">{cat.count}</span>
                         </div>
-                        <span className="text-xs font-medium text-slate-200 tabular-nums ml-2">{formatCurrency(cat.spent)}</span>
+                        <span className="text-xs font-medium text-foreground tabular-nums ml-2">{formatCurrency(cat.spent)}</span>
                       </div>
-                      <div className="h-1 bg-slate-800/60 rounded-full overflow-hidden mt-0.5 ml-3.5">
+                      <div className="h-1 bg-muted/60 rounded-full overflow-hidden mt-0.5 ml-3.5">
                         <div
-                          className={`h-full bg-gradient-to-r ${CATEGORY_COLORS[cat.name] || 'from-slate-500 to-slate-400'} rounded-full transition-all duration-500`}
+                          className={`h-full bg-gradient-to-r ${CATEGORY_COLORS[cat.name] || 'from-muted-foreground/50 to-muted-foreground/30'} rounded-full transition-all duration-500`}
                           style={{ width: `${pct}%` }}
                         />
                       </div>
@@ -749,7 +832,7 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
               {serverCategoryBreakdown.length > 8 && (
                 <button
                   onClick={() => setShowAllCategories(!showAllCategories)}
-                  className="text-[10px] text-emerald-400 hover:text-emerald-300 transition-colors mt-1 flex items-center gap-1 mx-auto"
+                  className="text-[0.625rem] text-emerald-400 hover:text-emerald-300 transition-colors mt-1 flex items-center gap-1 mx-auto"
                 >
                   {showAllCategories ? (
                     <>
@@ -772,6 +855,29 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
       {/* Filters + Transactions — unified card */}
       <div className="glass-card overflow-hidden">
         <div className="p-4 space-y-3">
+        {(selectedAccounts.length > 0 || selectedCategories.length > 0) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-[0.6875rem] text-amber-200">
+            {selectedAccounts.length > 0 && (
+              <span className="flex flex-wrap items-center gap-1.5">
+                <span>
+                  Accounts: {selectedAccounts.map(id => accounts.find(account => account.id === id)?.name || id).join(", ")} · other accounts hidden
+                </span>
+                <button onClick={() => setSelectedAccounts([])} className="font-medium text-emerald-300 hover:text-emerald-200">
+                  Show all accounts
+                </button>
+              </span>
+            )}
+            {selectedCategories.length > 0 && (
+              <span className="flex flex-wrap items-center gap-1.5">
+                <span>Categories: {selectedCategories.join(', ')}</span>
+                <button onClick={() => setSelectedCategories([])} className="font-medium text-emerald-300 hover:text-emerald-200">
+                  Show all categories
+                </button>
+              </span>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-wrap gap-3 items-center">
           <div className="flex-1 min-w-[200px]">
             <input
@@ -779,34 +885,31 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
               placeholder="Search transactions..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full px-4 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+              className="w-full px-4 py-2 bg-input/10 border border-border/10 rounded-lg text-foreground placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
             />
           </div>
 
-          <select
-            value={selectedAccount}
-            onChange={(e) => setSelectedAccount(e.target.value)}
-            className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-          >
-            <option value="all">All accounts</option>
-            {accounts.map(acc => (
-              <option key={acc.id} value={acc.id}>{acc.name}</option>
-            ))}
-          </select>
+          <MultiSelectDropdown
+            allLabel="All accounts"
+            selectedSuffix="accounts"
+            singularSuffix="account"
+            options={accountOptions}
+            selected={selectedAccounts}
+            onChange={setSelectedAccounts}
+            storageKey="txn_selected_accounts"
+          />
 
-          <select
-            value={selectedCategory || ''}
-            onChange={(e) => setSelectedCategory(e.target.value || null)}
-            className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-          >
-            <option value="">All categories</option>
-            {CATEGORIES.map(cat => (
-              <option key={cat} value={cat}>{cat}</option>
-            ))}
-            <option value="Uncategorized">Uncategorized</option>
-          </select>
+          <MultiSelectDropdown
+            allLabel="All categories"
+            selectedSuffix="categories"
+            singularSuffix="category"
+            options={categoryOptions}
+            selected={selectedCategories}
+            onChange={setSelectedCategories}
+            storageKey="txn_selected_categories"
+          />
 
-          <div className="flex gap-1 bg-slate-900 p-1 rounded-lg">
+          <div className="flex gap-1 bg-muted/40 p-1 rounded-lg">
             {(['all', 'spending', 'income'] as const).map(type => (
               <button
                 key={type}
@@ -814,46 +917,68 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
                 className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all capitalize ${
                   selectedType === type
                     ? 'bg-emerald-600 text-white'
-                    : 'text-slate-400 hover:text-slate-200'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 {type}
               </button>
             ))}
           </div>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            aria-label="Sort transactions"
+            className="px-3 py-2 bg-input/10 border border-border/10 rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+          >
+            <option value="date_desc">Newest first</option>
+            <option value="date_asc">Oldest first</option>
+            <option value="amount_desc">Amount: high → low</option>
+            <option value="amount_asc">Amount: low → high</option>
+            <option value="merchant_asc">Merchant A → Z</option>
+            <option value="merchant_desc">Merchant Z → A</option>
+          </select>
         </div>
 
         {/* Amount range + AI categorize */}
         <div className="flex flex-wrap gap-3 items-center">
           <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-500">Amount:</span>
+            <span className="text-xs text-muted-foreground/80">Amount:</span>
             <input
               type="number"
               placeholder="Min"
               value={minAmount}
               onChange={(e) => setMinAmount(e.target.value)}
-              className="w-20 px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-100 focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
+              className="w-20 px-2 py-1.5 bg-input/10 border border-border/10 rounded-lg text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
             />
-            <span className="text-xs text-slate-600">-</span>
+            <span className="text-xs text-muted-foreground/60">-</span>
             <input
               type="number"
               placeholder="Max"
               value={maxAmount}
               onChange={(e) => setMaxAmount(e.target.value)}
-              className="w-20 px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-100 focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
+              className="w-20 px-2 py-1.5 bg-input/10 border border-border/10 rounded-lg text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
             />
           </div>
+
+          <span className="text-[0.625rem] text-muted-foreground/60">{sortedTx.length} shown</span>
+          {refreshing && <span className="text-[0.625rem] text-muted-foreground/60 animate-pulse">Updating...</span>}
+          {hasFilters && (
+            <button onClick={clearFilters} className="text-[0.625rem] text-muted-foreground/70 transition hover:text-foreground">
+              Clear filters
+            </button>
+          )}
 
           <div className="ml-auto flex items-center gap-3">
             {aiProgress && (
               <div className="flex items-center gap-2 min-w-[200px]">
-                <div className="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden">
                   <div
                     className="h-full bg-gradient-to-r from-purple-500 to-purple-400 rounded-full transition-all duration-300"
                     style={{ width: `${aiProgress.total > 0 ? Math.round((aiProgress.current / aiProgress.total) * 100) : 0}%` }}
                   />
                 </div>
-                <span className="text-[10px] text-slate-400 whitespace-nowrap">{aiProgress.phase}</span>
+                <span className="text-[0.625rem] text-muted-foreground whitespace-nowrap">{aiProgress.phase}</span>
               </div>
             )}
             <button
@@ -873,11 +998,11 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
         {/* Bulk Action Bar */}
         {selectedTxIds.size > 0 && (
           <div className="px-4 py-3 bg-emerald-500/5 border-t border-emerald-500/20 flex items-center gap-3">
-            <span className="text-xs text-slate-400">{selectedTxIds.size} selected</span>
+            <span className="text-xs text-muted-foreground">{selectedTxIds.size} selected</span>
             <select
               value={bulkCategory}
               onChange={(e) => setBulkCategory(e.target.value)}
-              className="px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-100 focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
+              className="px-2 py-1.5 bg-input/10 border border-border/10 rounded-lg text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
             >
               <option value="">Assign category...</option>
               {CATEGORIES.map(cat => (
@@ -893,7 +1018,7 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
             </button>
             <button
               onClick={() => setSelectedTxIds(new Set())}
-              className="text-xs text-slate-500 hover:text-slate-300 ml-auto"
+              className="text-xs text-muted-foreground/80 hover:text-foreground/90 ml-auto"
             >
               Clear selection
             </button>
@@ -901,98 +1026,76 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
         )}
 
         {/* Transactions List */}
-        {dates.length === 0 ? (
-          <div className="p-12 text-center border-t border-slate-700/50">
-            <p className="text-slate-400">No transactions found. Try adjusting your filters.</p>
+        {sortedTx.length === 0 ? (
+          <div className="p-8 sm:p-12 text-center border-t border-border/10">
+            <p className="text-muted-foreground">No transactions found. Try adjusting your filters.</p>
+            {(selectedAccounts.length > 0 || selectedCategories.length > 0) && (
+              <button
+                onClick={() => { setSelectedAccounts([]); setSelectedCategories([]) }}
+                className="btn-primary mt-3 text-xs"
+              >
+                Show all accounts & categories
+              </button>
+            )}
           </div>
         ) : (
           <>
             {/* Select all header */}
-            <div className="px-5 py-2 bg-slate-800/30 border-t border-b border-slate-700/50 flex items-center gap-3">
+            <div className="px-5 py-2 bg-muted/30 border-t border-b border-border/10 flex items-center gap-3">
               <input
                 type="checkbox"
                 checked={flatTxIds.length > 0 && flatTxIds.every(id => selectedTxIds.has(id))}
                 onChange={selectAll}
-                className="rounded border-slate-600 bg-slate-800 text-emerald-500 focus:ring-emerald-500/50"
+                className="rounded border-border/10 bg-muted text-emerald-500 focus:ring-emerald-500/50"
               />
-              <span className="text-xs text-slate-500">Select all</span>
-              {hasMore && !loadingAll && (
-                <button
-                  onClick={loadAll}
-                  className="text-xs text-emerald-400 hover:text-emerald-300 transition-colors"
-                >
-                  Show all {totalCount.toLocaleString()}
-                </button>
-              )}
-              {loadingAll && (
-                <span className="text-xs text-slate-500 flex items-center gap-1.5">
-                  <svg className="w-3 h-3 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                  </svg>
-                  Loading ({transactions.length}/{totalCount})...
-                </span>
-              )}
+              <span className="text-xs text-muted-foreground/80">Select all</span>
               {selectedTxIds.size > 0 && (
-                <span className="text-xs text-slate-400 ml-auto">
-                  {selectedTxIds.size} selected · <span className="text-slate-600">Shift+click for range, Ctrl+click to toggle</span>
+                <span className="text-xs text-muted-foreground ml-auto">
+                  {selectedTxIds.size} selected · <span className="text-muted-foreground/60">Shift+click for range, Ctrl+click to toggle</span>
                 </span>
               )}
             </div>
 
-            {dates.map((date, dateIdx) => {
-              const dayTransactions = groupedByDate[date]
+            {isDateSort ? (dates.map((date, dateIdx) => {
+              const dayTransactions = groupedByDate?.get(date) || []
+              const dayLabel = new Date(date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })
               const dayTotal = dayTransactions.filter(tx => isExpense(tx)).reduce((sum, tx) => sum + Math.abs(tx.amount), 0)
 
               return (
                 <div key={date}>
                   {/* Day separator header */}
-                  <div className={`px-5 py-2.5 bg-slate-800/50 flex items-center justify-between ${dateIdx > 0 ? 'border-t border-slate-700/50' : ''} border-b border-slate-700/50`}>
+                  <div className={`px-5 py-2.5 bg-muted/50 flex items-center justify-between ${dateIdx > 0 ? 'border-t border-border/10' : ''} border-b border-border/10`}>
                     <div className="flex items-center gap-3">
                       <input
                         type="checkbox"
                         checked={dayTransactions.every(tx => selectedTxIds.has(tx.id))}
                         onChange={() => toggleDaySelection(dayTransactions)}
-                        className="rounded border-slate-600 bg-slate-800 text-emerald-500 focus:ring-emerald-500/50"
+                        className="rounded border-border/10 bg-muted text-emerald-500 focus:ring-emerald-500/50"
                       />
-                      <h3 className="text-sm font-semibold text-slate-300">{date}</h3>
-                      <span className="text-xs text-slate-600">{dayTransactions.length} txns</span>
+                      <h3 className="text-sm font-semibold text-foreground/90">{dayLabel}</h3>
+                      <span className="text-xs text-muted-foreground/60">{dayTransactions.length} txns</span>
                     </div>
-                    <span className="text-sm text-slate-500">{formatCurrency(dayTotal)} spent</span>
+                    <span className="text-sm text-muted-foreground/80">{formatCurrency(dayTotal)} spent</span>
                   </div>
 
-                  <div className="divide-y divide-slate-800/50">
-                    {dayTransactions.map(tx => {
-                      const expense = isExpense(tx)
-                      const amount = Math.abs(tx.amount)
-                      const category = getCategory(tx)
-
-                      return (
-                        <TransactionRow
-                          key={tx.id}
-                          tx={tx}
-                          expense={expense}
-                          amount={amount}
-                          category={category}
-                          accountName={getAccountName(tx.account_id)}
-                          monthlyIncome={monthlyIncome}
-                          showTimeCost={showTimeCost}
-                          selected={selectedTxIds.has(tx.id)}
-                          onRowClick={(e) => handleTxClick(tx.id, e)}
-                          onCategoryChange={handleCategoryOverride}
-                        />
-                      )
-                    })}
+                  <div className="divide-y divide-border/10">
+                    {dayTransactions.map(renderTransactionRow)}
                   </div>
                 </div>
               )
-            })}
+            })) : (
+              <div className="divide-y divide-border/10">
+                {sortedTx.map(renderTransactionRow)}
+              </div>
+            )}
           </>
+
         )}
         
         {/* Infinite scroll trigger / Load more */}
         <div ref={loadMoreRef} className="py-4">
           {loadingMore && (
-            <div className="flex items-center justify-center gap-2 text-slate-500">
+            <div className="flex items-center justify-center gap-2 text-muted-foreground/80">
               <svg className="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
@@ -1000,7 +1103,7 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
             </div>
           )}
           {!hasMore && transactions.length > 0 && (
-            <p className="text-center text-sm text-slate-600">
+            <p className="text-center text-sm text-muted-foreground/60">
               Showing all {totalCount.toLocaleString()} transactions
             </p>
           )}
@@ -1031,20 +1134,20 @@ function TransactionRow({
 
   return (
     <div
-      className={`px-5 py-3 hover:bg-slate-800/30 transition-colors group cursor-pointer select-none ${selected ? 'bg-emerald-500/5' : ''}`}
+      className={`cv-row px-5 py-3 hover:bg-muted/30 transition-colors group cursor-pointer select-none ${selected ? 'bg-emerald-500/5' : ''}`}
       onClick={(e) => {
         // Don't trigger row selection when interacting with the category dropdown or checkbox directly
         if ((e.target as HTMLElement).closest('select')) return
         onRowClick(e)
       }}
     >
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3 flex-1 min-w-0">
           <input
             type="checkbox"
             checked={selected}
             readOnly
-            className="rounded border-slate-600 bg-slate-800 text-emerald-500 focus:ring-emerald-500/50 flex-shrink-0 pointer-events-none"
+            className="rounded border-border/10 bg-muted text-emerald-500 focus:ring-emerald-500/50 flex-shrink-0 pointer-events-none"
           />
           <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
             expense ? 'bg-rose-500/10' : 'bg-emerald-500/10'
@@ -1059,17 +1162,17 @@ function TransactionRow({
           </div>
 
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-slate-200 truncate">{tx.name}</p>
+            <p className="text-sm font-medium text-foreground truncate">{tx.name}</p>
             <div className="flex items-center gap-2 mt-0.5">
-              <span className="text-xs text-slate-500">{accountName}</span>
-              <span className="text-slate-700">|</span>
+              <span className="text-xs text-muted-foreground/80">{accountName}</span>
+              <span className="text-muted-foreground/50">|</span>
               {editing ? (
                 <select
                   autoFocus
                   value={category}
                   onChange={(e) => handleChange(e.target.value)}
                   onBlur={() => setEditing(false)}
-                  className="text-xs bg-slate-800 border border-slate-600 rounded px-1.5 py-0.5 text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
+                  className="text-xs bg-muted border border-border/10 rounded px-1.5 py-0.5 text-foreground focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
                 >
                   {CATEGORIES.map(cat => (
                     <option key={cat} value={cat}>{cat}</option>
@@ -1079,7 +1182,7 @@ function TransactionRow({
               ) : (
                 <button
                   onClick={() => setEditing(true)}
-                  className="text-xs text-slate-500 hover:text-emerald-400 transition-colors"
+                  className="text-xs text-muted-foreground/80 hover:text-emerald-400 transition-colors"
                 >
                   {saved ? (
                     <span className="text-emerald-400">Saved!</span>
@@ -1092,14 +1195,14 @@ function TransactionRow({
           </div>
         </div>
 
-        <div className="text-right">
+        <div className="pl-12 text-right sm:pl-0">
           <p className={`text-sm font-semibold tabular-nums ${
             expense ? 'text-rose-400' : 'text-emerald-400'
           }`}>
             {expense ? '-' : '+'}{formatCurrency(amount)}
           </p>
           {timeCost && (
-            <p className="text-[10px] text-slate-600 mt-0.5">{timeCost.label}</p>
+            <p className="text-[0.625rem] text-muted-foreground/60 mt-0.5">{timeCost.label}</p>
           )}
         </div>
       </div>

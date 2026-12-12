@@ -91,10 +91,7 @@ export default function TransactionsClient({ userId }: { userId: string }) {
   }
 
   // Check if transaction is expense or income
-  const isExpense = (transaction: any): boolean => {
-    const isCreditCard = transaction.account?.type === 'credit'
-    return isCreditCard ? transaction.amount < 0 : transaction.amount > 0
-  }
+  const isExpense = (transaction: any): boolean => transaction.amount > 0
 
   // Client-side filtering and sorting
   const filteredAndSortedTransactions = useMemo(() => {
@@ -341,7 +338,7 @@ export default function TransactionsClient({ userId }: { userId: string }) {
   if (loading) {
     return (
       <div className="glass-card p-6">
-        <p className="text-slate-400">Loading transactions...</p>
+        <p className="text-muted-foreground">Loading transactions...</p>
       </div>
     )
   }
@@ -366,7 +363,7 @@ export default function TransactionsClient({ userId }: { userId: string }) {
     <div className="space-y-4">
       {/* Header with AI button */}
       <div className="flex items-center justify-between animate-fade-in-up">
-        <h1 className="text-2xl font-bold text-slate-100">Transactions</h1>
+        <h1 className="text-2xl font-bold text-foreground">Transactions</h1>
         <button
           onClick={handleAiCategorizeAll}
           disabled={aiCategorizing || allTransactions.length === 0}
@@ -389,11 +386,11 @@ export default function TransactionsClient({ userId }: { userId: string }) {
       {/* AI progress bar */}
       {aiCategorizing && (
         <div className="glass-card p-4 animate-fade-in-up">
-          <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+          <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
             <span>Categorizing {aiProgress.total} unique merchants via AI...</span>
             <span>{Math.round((aiProgress.done / Math.max(aiProgress.total, 1)) * 100)}%</span>
           </div>
-          <div className="w-full bg-slate-700 rounded-full h-1.5 overflow-hidden">
+          <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
             <div className="bg-gradient-to-r from-violet-500 to-blue-500 h-full rounded-full transition-all duration-500" style={{ width: `${(aiProgress.done / Math.max(aiProgress.total, 1)) * 100}%` }} />
           </div>
         </div>
@@ -402,7 +399,7 @@ export default function TransactionsClient({ userId }: { userId: string }) {
     <div className="flex gap-6 items-start">
       {/* Filter Sidebar */}
       <aside className={`${sidebarOpen ? 'w-80' : 'w-0'} flex-shrink-0 transition-all duration-300 sticky top-4 self-start`}>
-        <div className={`glass-card-lg rounded-xl border border-slate-700 overflow-hidden ${!sidebarOpen && 'invisible'}`}>
+        <div className={`glass-card rounded-xl border border-border/10 overflow-hidden ${!sidebarOpen && 'invisible'}`}>
           {/* Sidebar Header */}
           <div className="bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-4">
             <div className="flex items-center justify-between">
@@ -429,11 +426,11 @@ export default function TransactionsClient({ userId }: { userId: string }) {
           <div className="p-4 space-y-5 max-h-[calc(100vh-12rem)] overflow-y-auto">
             {/* Search */}
             <div>
-              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">
+              <label className="block text-xs font-semibold text-muted-foreground/80 uppercase tracking-wide mb-2">
                 Search
               </label>
               <div className="relative">
-                <svg className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-4 h-4 text-muted-foreground/80 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                 </svg>
                 <input
@@ -441,20 +438,20 @@ export default function TransactionsClient({ userId }: { userId: string }) {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Merchant name..."
-                  className="w-full pl-9 pr-3 py-2 text-sm bg-slate-950 border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent focus:bg-white transition-all"
+                  className="w-full pl-9 pr-3 py-2 text-sm bg-input/10 border border-border/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent focus:bg-input/10 transition-all"
                 />
               </div>
             </div>
             
             {/* Time Period */}
             <div>
-              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">
+              <label className="block text-xs font-semibold text-muted-foreground/80 uppercase tracking-wide mb-2">
                 Time Period
               </label>
               <select
                 value={dateRange}
                 onChange={(e) => setDateRange(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-slate-950 border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent focus:bg-white transition-all"
+                className="w-full px-3 py-2 text-sm bg-input/10 border border-border/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent focus:bg-input/10 transition-all"
               >
                 <option value="7">Last 7 Days</option>
                 <option value="30">Last 30 Days</option>
@@ -466,10 +463,10 @@ export default function TransactionsClient({ userId }: { userId: string }) {
             
             {/* Transaction Type */}
             <div>
-              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">
+              <label className="block text-xs font-semibold text-muted-foreground/80 uppercase tracking-wide mb-2">
                 Type
               </label>
-              <div className="flex rounded-lg border border-slate-700 overflow-hidden">
+              <div className="flex rounded-lg border border-border/10 overflow-hidden">
                 {[
                   { value: 'all', label: 'All' },
                   { value: 'expense', label: 'Expenses' },
@@ -481,7 +478,7 @@ export default function TransactionsClient({ userId }: { userId: string }) {
                     className={`flex-1 px-3 py-2 text-xs font-medium transition-colors ${
                       transactionType === type.value
                         ? 'bg-blue-600 text-white'
-                        : 'bg-slate-950 text-slate-400 hover:bg-slate-800'
+                        : 'bg-background text-muted-foreground hover:bg-muted'
                     }`}
                   >
                     {type.label}
@@ -492,13 +489,13 @@ export default function TransactionsClient({ userId }: { userId: string }) {
             
             {/* Category */}
             <div>
-              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">
+              <label className="block text-xs font-semibold text-muted-foreground/80 uppercase tracking-wide mb-2">
                 Category
               </label>
               <select
                 value={selectedCategory}
                 onChange={(e) => setSelectedCategory(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-slate-950 border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent focus:bg-white transition-all"
+                className="w-full px-3 py-2 text-sm bg-input/10 border border-border/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent focus:bg-input/10 transition-all"
               >
                 <option value="">All Categories</option>
                 {availableCategories.map((cat) => (
@@ -509,12 +506,12 @@ export default function TransactionsClient({ userId }: { userId: string }) {
             
             {/* Amount Range */}
             <div>
-              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">
+              <label className="block text-xs font-semibold text-muted-foreground/80 uppercase tracking-wide mb-2">
                 Amount Range
               </label>
               <div className="flex gap-2 items-center">
                 <div className="relative flex-1">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-sm">$</span>
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/80 text-sm">$</span>
                   <input
                     type="number"
                     value={minAmount}
@@ -522,12 +519,12 @@ export default function TransactionsClient({ userId }: { userId: string }) {
                     placeholder="Min"
                     min="0"
                     step="0.01"
-                    className="w-full pl-7 pr-2 py-2 text-sm bg-slate-950 border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent focus:bg-white transition-all"
+                    className="w-full pl-7 pr-2 py-2 text-sm bg-input/10 border border-border/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent focus:bg-input/10 transition-all"
                   />
                 </div>
-                <span className="text-slate-500 text-sm">–</span>
+                <span className="text-muted-foreground/80 text-sm">–</span>
                 <div className="relative flex-1">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-sm">$</span>
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/80 text-sm">$</span>
                   <input
                     type="number"
                     value={maxAmount}
@@ -535,7 +532,7 @@ export default function TransactionsClient({ userId }: { userId: string }) {
                     placeholder="Max"
                     min="0"
                     step="0.01"
-                    className="w-full pl-7 pr-2 py-2 text-sm bg-slate-950 border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent focus:bg-white transition-all"
+                    className="w-full pl-7 pr-2 py-2 text-sm bg-input/10 border border-border/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent focus:bg-input/10 transition-all"
                   />
                 </div>
               </div>
@@ -543,7 +540,7 @@ export default function TransactionsClient({ userId }: { userId: string }) {
             
             {/* Accounts */}
             <div>
-              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">
+              <label className="block text-xs font-semibold text-muted-foreground/80 uppercase tracking-wide mb-2">
                 Accounts {selectedAccounts.size > 0 && <span className="text-blue-400">({selectedAccounts.size})</span>}
               </label>
               <div className="space-y-1.5 max-h-40 overflow-y-auto">
@@ -554,11 +551,11 @@ export default function TransactionsClient({ userId }: { userId: string }) {
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-all ${
                       selectedAccounts.has(account.id)
                         ? 'bg-blue-50 text-blue-400 border border-blue-200'
-                        : 'bg-slate-950 text-slate-300 border border-transparent hover:bg-slate-800'
+                        : 'bg-background text-foreground/90 border border-transparent hover:bg-muted'
                     }`}
                   >
                     <span className="truncate">{account.name}</span>
-                    <span className="text-xs text-slate-500 ml-2">••{account.mask}</span>
+                    <span className="text-xs text-muted-foreground/80 ml-2">••{account.mask}</span>
                   </button>
                 ))}
               </div>
@@ -573,15 +570,15 @@ export default function TransactionsClient({ userId }: { userId: string }) {
             </div>
             
             {/* Sort */}
-            <div className="border-t border-slate-800 pt-4">
-              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">
+            <div className="border-t border-border/10 pt-4">
+              <label className="block text-xs font-semibold text-muted-foreground/80 uppercase tracking-wide mb-2">
                 Sort By
               </label>
               <div className="flex gap-2">
                 <select
                   value={sortField}
                   onChange={(e) => setSortField(e.target.value as SortField)}
-                  className="flex-1 px-3 py-2 text-sm bg-slate-950 border border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent focus:bg-white transition-all"
+                  className="flex-1 px-3 py-2 text-sm bg-input/10 border border-border/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent focus:bg-input/10 transition-all"
                 >
                   <option value="date">Date</option>
                   <option value="amount">Amount</option>
@@ -589,15 +586,15 @@ export default function TransactionsClient({ userId }: { userId: string }) {
                 </select>
                 <button
                   onClick={() => setSortDirection(d => d === 'asc' ? 'desc' : 'asc')}
-                  className="px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg hover:bg-slate-800 transition-all"
+                  className="px-3 py-2 bg-input/10 border border-border/10 rounded-lg hover:bg-muted transition-all"
                   title={sortDirection === 'asc' ? 'Ascending' : 'Descending'}
                 >
                   {sortDirection === 'asc' ? (
-                    <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-4 h-4 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
                     </svg>
                   ) : (
-                    <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-4 h-4 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                     </svg>
                   )}
@@ -611,23 +608,23 @@ export default function TransactionsClient({ userId }: { userId: string }) {
       {/* Main Content */}
       <main className="flex-1 min-w-0">
         {/* Toggle Sidebar Button + Stats Bar */}
-        <div className="glass-card-sm rounded-xl p-4 mb-4 flex items-center justify-between">
+        <div className="glass-card rounded-xl p-4 mb-4 flex items-center justify-between">
           <div className="flex items-center gap-4">
             <button
               onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="p-2 hover:bg-slate-800 rounded-lg transition-colors"
+              className="p-2 hover:bg-muted rounded-lg transition-colors"
               title={sidebarOpen ? 'Hide Filters' : 'Show Filters'}
             >
-              <svg className="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-5 h-5 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
               </svg>
             </button>
             <div className="flex items-center gap-2 text-sm">
-              <span className="text-slate-500">Showing</span>
+              <span className="text-muted-foreground/80">Showing</span>
               <span className="font-bold text-blue-400">{filteredAndSortedTransactions.length}</span>
-              <span className="text-slate-500">of</span>
-              <span className="font-semibold text-slate-100">{allTransactions.length}</span>
-              <span className="text-slate-500">transactions</span>
+              <span className="text-muted-foreground/80">of</span>
+              <span className="font-semibold text-foreground">{allTransactions.length}</span>
+              <span className="text-muted-foreground/80">transactions</span>
             </div>
           </div>
           
@@ -638,7 +635,7 @@ export default function TransactionsClient({ userId }: { userId: string }) {
               </span>
               <button
                 onClick={clearAllFilters}
-                className="text-xs text-slate-500 hover:text-slate-300 font-medium"
+                className="text-xs text-muted-foreground/80 hover:text-foreground/90 font-medium"
               >
                 Clear all
               </button>
@@ -663,7 +660,7 @@ export default function TransactionsClient({ userId }: { userId: string }) {
               </div>
               <button
                 onClick={() => setShowBulkModal(true)}
-                className="px-4 py-2 bg-white text-blue-400 rounded-lg font-semibold hover:bg-blue-50 transition-colors flex items-center gap-2"
+                className="px-4 py-2 bg-card text-blue-400 rounded-lg font-semibold hover:bg-blue-50 transition-colors flex items-center gap-2"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
@@ -675,9 +672,9 @@ export default function TransactionsClient({ userId }: { userId: string }) {
         )}
         
         {/* Transactions List */}
-        <div className="glass-card-sm rounded-xl">
-          <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800">
-            <h2 className="text-lg font-semibold text-slate-200">
+        <div className="glass-card rounded-xl">
+          <div className="flex items-center justify-between px-6 py-4 border-b border-border/10">
+            <h2 className="text-lg font-semibold text-foreground">
               Transactions
             </h2>
             {filteredAndSortedTransactions.length > 0 && (
@@ -692,10 +689,10 @@ export default function TransactionsClient({ userId }: { userId: string }) {
           
           {filteredAndSortedTransactions.length === 0 ? (
             <div className="p-12 text-center">
-              <svg className="w-12 h-12 text-gray-300 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-12 h-12 text-muted-foreground/60 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
               </svg>
-              <p className="text-slate-500">No transactions match your filters</p>
+              <p className="text-muted-foreground/80">No transactions match your filters</p>
               <button
                 onClick={clearAllFilters}
                 className="mt-3 text-sm text-blue-400 hover:text-blue-800 font-medium"
@@ -717,7 +714,7 @@ export default function TransactionsClient({ userId }: { userId: string }) {
                     className={`flex items-center justify-between px-6 py-4 cursor-pointer transition-all ${
                       isSelected
                         ? 'bg-blue-50'
-                        : 'hover:bg-slate-950'
+                        : 'hover:bg-background'
                     }`}
                   >
                     <div className="flex items-center gap-4 min-w-0 flex-1">
@@ -726,7 +723,7 @@ export default function TransactionsClient({ userId }: { userId: string }) {
                         className={`w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0 transition-all ${
                           isSelected
                             ? 'bg-blue-600 border-blue-600'
-                            : 'border-slate-700 bg-white'
+                            : 'border-border/10 bg-card'
                         }`}
                       >
                         {isSelected && (
@@ -737,26 +734,26 @@ export default function TransactionsClient({ userId }: { userId: string }) {
                       </div>
                       
                       <div className="w-10 h-10 bg-gradient-to-br from-gray-100 to-gray-200 rounded-full flex items-center justify-center flex-shrink-0">
-                        <span className="text-slate-400 text-sm font-medium">
+                        <span className="text-muted-foreground text-sm font-medium">
                           {transaction.name.substring(0, 2).toUpperCase()}
                         </span>
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="relative">
-                          <p className="font-medium text-slate-100 whitespace-nowrap overflow-hidden" style={{ maskImage: 'linear-gradient(to right, black 85%, transparent 100%)', WebkitMaskImage: 'linear-gradient(to right, black 85%, transparent 100%)' }}>
+                          <p className="font-medium text-foreground whitespace-nowrap overflow-hidden" style={{ maskImage: 'linear-gradient(to right, black 85%, transparent 100%)', WebkitMaskImage: 'linear-gradient(to right, black 85%, transparent 100%)' }}>
                             {transaction.name}
                           </p>
                         </div>
-                        <p className="text-sm text-slate-500 truncate">
+                        <p className="text-sm text-muted-foreground/80 truncate">
                           {transaction.account.name} • {formatDate(transaction.date)}
                         </p>
                       </div>
                     </div>
                     <div className="text-right flex-shrink-0 ml-4">
-                      <p className={`font-semibold ${txIsExpense ? 'text-slate-100' : 'text-emerald-400'}`}>
+                      <p className={`font-semibold ${txIsExpense ? 'text-foreground' : 'text-emerald-400'}`}>
                         {txIsExpense ? '-' : '+'}{formatCurrency(Math.abs(Number(transaction.amount)))}
                       </p>
-                      <p className={`text-sm ${category === 'Uncategorized' ? 'text-slate-500 italic' : 'text-slate-500'}`}>
+                      <p className={`text-sm ${category === 'Uncategorized' ? 'text-muted-foreground/80 italic' : 'text-muted-foreground/80'}`}>
                         {category}
                       </p>
                     </div>
@@ -775,13 +772,13 @@ export default function TransactionsClient({ userId }: { userId: string }) {
         title={`Assign Category to ${selectedTransactions.size} Transaction${selectedTransactions.size !== 1 ? 's' : ''}`}
       >
         <div className="space-y-4">
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-muted-foreground">
             This will set the category for all merchants in the selected transactions.
           </p>
           <select
             value={bulkCategory}
             onChange={(e) => setBulkCategory(e.target.value)}
-            className="w-full px-4 py-3 border-2 border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            className="w-full px-4 py-3 border-2 border-border/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
           >
             <option value="">Select a category...</option>
             {CATEGORIES.map((cat) => (
@@ -791,7 +788,7 @@ export default function TransactionsClient({ userId }: { userId: string }) {
           <div className="flex justify-end gap-3 pt-2">
             <button
               onClick={() => setShowBulkModal(false)}
-              className="px-4 py-2 text-slate-400 hover:text-slate-200 font-medium transition-colors"
+              className="px-4 py-2 text-muted-foreground hover:text-foreground font-medium transition-colors"
             >
               Cancel
             </button>

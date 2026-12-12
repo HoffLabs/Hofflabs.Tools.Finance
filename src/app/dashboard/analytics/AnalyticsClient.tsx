@@ -91,17 +91,17 @@ export default function AnalyticsClient() {
 
   if (loading) {
     return (
-      <div className="bg-white shadow rounded-lg p-6">
-        <p className="text-gray-600">Loading analytics...</p>
+      <div className="glass-card p-6">
+        <p className="text-muted-foreground">Loading analytics...</p>
       </div>
     )
   }
 
   if (error) {
     return (
-      <div className="bg-white shadow rounded-lg p-6">
-        <div className="bg-red-50 border-l-4 border-red-500 p-4 mb-4">
-          <p className="text-red-700">Error: {error}</p>
+      <div className="glass-card p-6">
+        <div className="bg-rose-500/10 border-l-4 border-rose-500/30 p-4 mb-4">
+          <p className="text-rose-400">Error: {error}</p>
         </div>
         <button
           onClick={fetchData}
@@ -115,7 +115,7 @@ export default function AnalyticsClient() {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white shadow rounded-lg p-6">
+      <div className="glass-card p-6">
         <AnalyticsHeader
           timeRange={timeRange}
           onTimeRangeChange={setTimeRange}
