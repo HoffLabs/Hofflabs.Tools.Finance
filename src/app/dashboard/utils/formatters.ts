@@ -15,19 +15,26 @@ export const formatDate = (dateString: string): string => {
 
 /**
  * Convert a dollar amount into hours/minutes of life worked.
- * Assumes ~160 working hours per month (40hr/week).
+ * Uses take-home pay and the configured work week, with 52/12 weeks per month.
  */
-export function getTimeCost(amount: number, monthlyIncome: number): { hours: number; minutes: number; label: string } {
-  if (monthlyIncome <= 0) return { hours: 0, minutes: 0, label: '??' }
-  const hourlyRate = monthlyIncome / 160
-  const totalHours = Math.abs(amount) / hourlyRate
-  const hours = Math.floor(totalHours)
-  const minutes = Math.round((totalHours - hours) * 60)
+export function getTimeCost(
+  amount: number,
+  monthlyTakeHome: number,
+  hoursPerWeek = 40,
+): { hours: number; minutes: number; label: string } {
+  if (monthlyTakeHome <= 0 || hoursPerWeek <= 0) return { hours: 0, minutes: 0, label: '??' }
+  if (amount === 0) return { hours: 0, minutes: 0, label: '0m of your life' }
 
-  if (hours === 0 && minutes === 0) return { hours: 0, minutes: 1, label: '<1m of your life' }
+  const monthlyHours = hoursPerWeek * (52 / 12)
+  const hourlyRate = monthlyTakeHome / monthlyHours
+  const totalMinutes = Math.round((Math.abs(amount) / hourlyRate) * 60)
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+
+  if (totalMinutes === 0) return { hours: 0, minutes: 0, label: '<1m of your life' }
   if (hours === 0) return { hours: 0, minutes, label: `${minutes}m of your life` }
   if (hours >= 24) {
-    const days = Math.floor(hours / 8) // work days
+    const days = Math.floor(hours / 8) // 8-hour work days
     return { hours, minutes, label: `${days} work day${days !== 1 ? 's' : ''} of your life` }
   }
   return { hours, minutes, label: `${hours}h ${minutes}m of your life` }

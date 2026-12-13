@@ -1,0 +1,9 @@
+.git
+.next
+.wrangler
+.dev.vars
+.env
+.env.*
+node_modules
+test-results
+*.tar

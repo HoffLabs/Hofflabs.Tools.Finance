@@ -3,6 +3,7 @@ import { getCurrentUserId } from '@/lib/auth/utils'
 import { getDb, sqlPlaceholders } from '@/lib/db/client'
 import { autoCategorize } from '@/lib/utils/autoCategorizer'
 import type { BankAccount, Transaction, MerchantCategory } from '@/lib/db/types'
+import { classifyTransaction } from '@/lib/utils/transactionClassification'
 
 function localDateKey(date: Date): string {
   return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0")
@@ -29,6 +30,7 @@ export async function GET(request: Request) {
     ).bind(userId).all<BankAccount>()
     
     const userAccountIds = userAccounts.results.map((acc: any) => acc.id)
+    const accountTypeMap = new Map<string, string>(userAccounts.results.map((acc: any) => [acc.id, acc.type]))
     
     if (userAccountIds.length === 0) {
       return NextResponse.json({
@@ -91,39 +93,38 @@ export async function GET(request: Request) {
       })
     }
     
-    const EXCLUDED_CATEGORIES = ['Credit Card Payments', 'Transfer', 'Loan Payment']
     let totalSpent = 0
     let totalIncome = 0
     let expenseCount = 0
     const categorySpending: Record<string, { spent: number; count: number }> = {}
+    const refundsByCategory: Record<string, number> = {}
     
     for (const tx of transactions.results) {
-      const isExpense = tx.amount > 0
+      const category = autoCategorize(tx.name || 'Unknown', categoryOverridesMap)
+      const kind = classifyTransaction(Number(tx.amount), category, accountTypeMap.get(tx.account_id))
       
-      const merchantName = tx.name || 'Unknown'
-      const category = autoCategorize(merchantName, categoryOverridesMap)
-      const isExcluded = EXCLUDED_CATEGORIES.includes(category)
-      const isIncomeCategory = category === 'Income'
-      
-      if (!isExcluded) {
-        if (isExpense && !isIncomeCategory) {
-          totalSpent += Math.abs(tx.amount)
-          expenseCount++
-        } else if (isIncomeCategory || !isExpense) {
-          totalIncome += Math.abs(tx.amount)
-        }
-      }
-      
-      if (isExpense && !isExcluded && !isIncomeCategory) {
+      if (kind === 'expense') {
+        totalSpent += Math.abs(tx.amount)
+        expenseCount++
         if (!categorySpending[category]) {
           categorySpending[category] = { spent: 0, count: 0 }
         }
         categorySpending[category].spent += Math.abs(tx.amount)
         categorySpending[category].count += 1
+      } else if (kind === 'refund') {
+        totalSpent -= Math.abs(tx.amount)
+        refundsByCategory[category] = (refundsByCategory[category] || 0) + Math.abs(tx.amount)
+      } else if (kind === 'income') {
+        totalIncome += Math.abs(tx.amount)
       }
     }
     
+    for (const [category, refund] of Object.entries(refundsByCategory)) {
+      if (categorySpending[category]) categorySpending[category].spent -= refund
+    }
+    
     const categoryBreakdown = Object.entries(categorySpending)
+      .filter(([, data]) => data.spent > 0)
       .map(([name, data]) => ({ name, spent: data.spent, count: data.count }))
       .sort((a, b) => b.spent - a.spent)
     
@@ -133,7 +134,7 @@ export async function GET(request: Request) {
         total_spent: totalSpent,
         total_income: totalIncome,
         net_flow: totalIncome - totalSpent,
-        transaction_count: transactions.results.length,
+        transaction_count: expenseCount,
         avg_transaction: expenseCount > 0 ? totalSpent / expenseCount : 0,
         category_breakdown: categoryBreakdown,
         time_range: timeRange,

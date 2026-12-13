@@ -9,6 +9,9 @@ import { useSync } from './hooks/useSync'
 import { useDashboardData } from './hooks/useDashboardData'
 import { useTransactionAlerts } from './hooks/useTransactionAlerts'
 import { formatCurrency, formatDate } from './utils/formatters'
+import { autoCategorize } from '@/lib/utils/autoCategorizer'
+import { classifyTransaction } from '@/lib/utils/transactionClassification'
+import { mergeCardPayments } from './utils/mergeCardPayments'
 import { DashboardSkeleton } from '@/app/components/Skeleton'
 import SyncProgressOverlay from './components/SyncProgressOverlay'
 import DebtPayoffCalculator from './components/DebtPayoffCalculator'
@@ -97,6 +100,10 @@ export default function DashboardClient({ userId }: { userId: string }) {
       .map(entry => entry.account)
   }, [accounts, accountOrder, accountTypes])
 
+  const recentTransactions = useMemo(
+    () => mergeCardPayments(transactions, name => autoCategorize(name)).slice(0, 10),
+    [transactions],
+  )
   // Load dashboard section preferences and income
   useEffect(() => {
     fetch('/api/user/settings').then(r => r.ok ? r.json() : null).then(d => {
@@ -175,7 +182,6 @@ export default function DashboardClient({ userId }: { userId: string }) {
     )
   }
 
-  const recentTransactions = transactions.slice(0, 10)
   const topMerchants = analytics?.top_merchants || []
   const topCategories = analytics?.category_breakdown || []
   const hasSidePanels = (sections.anomalies && pastAlerts.length > 0) || sections.debtCalculator
@@ -260,7 +266,7 @@ export default function DashboardClient({ userId }: { userId: string }) {
           totalSpent={analytics?.total_spent || 0}
           monthlyIncome={monthlyIncome}
           takeHomePay={takeHomePay > 0 ? takeHomePay : undefined}
-          transactionCount={analytics?.transaction_count || transactions.length}
+          transactionCount={analytics?.transaction_count ?? transactions.length}
           payDay={payDay}
           userAge={userAge}
         />
@@ -297,17 +303,20 @@ export default function DashboardClient({ userId }: { userId: string }) {
               </div>
               {recentTransactions.length > 0 ? (
                 <div className="space-y-0.5">
-                  {recentTransactions.map((tx: any) => {
-                    const account = orderedAccounts.find(a => a.id === tx.account_id)
-                    const isExpense = tx.amount > 0
+                  {recentTransactions.map(item => {
+                    const tx = item.tx
+                    const kind = classifyTransaction(Number(tx.amount), item.category, tx.account?.type)
+                    const isTransfer = !item.isCardPayment && kind === 'transfer'
+                    const isRefund = kind === 'refund'
+                    const isExpense = kind === 'expense'
                     return (
-                      <div key={tx.id} className="flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-muted/50 transition-colors">
+                      <div key={item.key} className="flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-muted/50 transition-colors">
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-medium text-foreground truncate">{tx.name}</p>
-                          <p className="text-[0.625rem] text-muted-foreground/80">{formatDate(tx.date)} · {account?.name || 'Account'}</p>
+                          <p className="text-xs font-medium text-foreground truncate">{item.displayName}</p>
+                          <p className="text-[0.625rem] text-muted-foreground/80">{formatDate(tx.date)} · {item.accountLabel}</p>
                         </div>
-                        <span className={`text-xs font-semibold ml-3 tabular-nums ${isExpense ? 'text-foreground/90' : 'text-emerald-400'}`}>
-                          {isExpense ? '-' : '+'}{formatCurrency(Math.abs(tx.amount))}
+                        <span className={`text-xs font-semibold ml-3 tabular-nums ${item.isCardPayment ? 'text-orange-400' : isTransfer ? 'text-muted-foreground' : isRefund ? 'text-emerald-400' : isExpense ? 'text-foreground/90' : 'text-emerald-400'}`}>
+                          {item.isCardPayment || isTransfer ? '⇄ ' : isRefund ? '↩ ' : isExpense ? '-' : '+'}{formatCurrency(Math.abs(tx.amount))}
                         </span>
                       </div>
                     )

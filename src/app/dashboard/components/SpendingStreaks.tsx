@@ -1,4 +1,6 @@
 'use client'
+import { autoCategorize } from '@/lib/utils/autoCategorizer'
+import { classifyTransaction } from '@/lib/utils/transactionClassification'
 
 import React, { useMemo, useRef, useState } from 'react'
 import { formatCurrency } from '../utils/formatters'
@@ -62,6 +64,8 @@ export default function SpendingStreaks({ transactions }: SpendingStreaksProps) 
     const daily = new Map<string, { spent: number; count: number; topName?: string; topAmount: number }>()
     transactions.forEach(tx => {
       if (tx.amount <= 0) return
+      const category = autoCategorize(tx.name || 'Unknown')
+      if (classifyTransaction(Number(tx.amount), category) !== 'expense') return
       const key = tx.date.slice(0, 10)
       if (key < startKey || key > endKey) return
 

@@ -4,6 +4,7 @@ import { getDb, sqlPlaceholders } from '@/lib/db/client'
 import { groupAndFormatMerchants, MerchantSpendingEntry } from '@/lib/utils/merchantNormalizer'
 import { autoCategorize } from '@/lib/utils/autoCategorizer'
 import type { BankAccount, Transaction, MerchantCategory } from '@/lib/db/types'
+import { classifyTransaction } from '@/lib/utils/transactionClassification'
 
 function localDateKey(date: Date): string {
   return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0")
@@ -89,60 +90,53 @@ export async function GET(request: Request) {
       account: { type: accountTypeMap.get(t.account_id) },
     }))
     
-    const EXCLUDED_FROM_TOTALS = ['Credit Card Payments', 'Transfer', 'Loan Payment']
-    
     const getTransactionCategory = (t: any) => autoCategorize(t.name || 'Unknown', categoryOverridesMap)
-    const isExcludedCategory = (t: any) => EXCLUDED_FROM_TOTALS.includes(getTransactionCategory(t))
-    const isIncomeCategory = (t: any) => getTransactionCategory(t) === 'Income'
+    const getTransactionKind = (t: any) => classifyTransaction(Number(t.amount), getTransactionCategory(t), t.account?.type)
+    const expenseTxns = transactionsWithType.filter((t: any) => getTransactionKind(t) === 'expense')
+    const incomeTxns = transactionsWithType.filter((t: any) => getTransactionKind(t) === 'income')
+    const refundTxns = transactionsWithType.filter((t: any) => getTransactionKind(t) === 'refund')
     
-    const totalSpent = transactionsWithType
-      .filter((t: any) => {
-        if (isExcludedCategory(t) || isIncomeCategory(t)) return false
-        return t.amount > 0
-      })
-      .reduce((sum: number, t: any) => sum + Math.abs(Number(t.amount)), 0)
+    const refundTotal = refundTxns.reduce((sum: number, t: any) => sum + Math.abs(Number(t.amount)), 0)
+    const totalSpent = expenseTxns.reduce((sum: number, t: any) => sum + Math.abs(Number(t.amount)), 0) - refundTotal
+    const totalIncome = incomeTxns.reduce((sum: number, t: any) => sum + Math.abs(Number(t.amount)), 0)
     
-    const totalIncome = transactionsWithType
-      .filter((t: any) => {
-        if (isExcludedCategory(t)) return false
-        return isIncomeCategory(t) || t.amount < 0
-      })
-      .reduce((sum: number, t: any) => sum + Math.abs(Number(t.amount)), 0)
-    
-    // Top merchants
+    // Top merchants (refunds reduce their merchant's net spending)
     const merchantSpending: Record<string, MerchantSpendingEntry> = {}
-    transactionsWithType
-      .filter((t: any) => t.amount > 0)
-      .forEach((t: any) => {
-        const merchant = t.name || 'Unknown'
-        if (!merchantSpending[merchant]) merchantSpending[merchant] = { amount: 0, count: 0 }
-        merchantSpending[merchant].amount += Math.abs(Number(t.amount))
-        merchantSpending[merchant].count += 1
-      })
+    expenseTxns.forEach((t: any) => {
+      const merchant = t.name || 'Unknown'
+      if (!merchantSpending[merchant]) merchantSpending[merchant] = { amount: 0, count: 0 }
+      merchantSpending[merchant].amount += Math.abs(Number(t.amount))
+      merchantSpending[merchant].count += 1
+    })
+    refundTxns.forEach((t: any) => {
+      const merchant = t.name || 'Unknown'
+      if (merchantSpending[merchant]) merchantSpending[merchant].amount -= Math.abs(Number(t.amount))
+    })
+    const netMerchantSpending = Object.fromEntries(
+      Object.entries(merchantSpending).filter(([, data]) => data.amount > 0),
+    )
+    const topMerchants = groupAndFormatMerchants(netMerchantSpending)
     
-    const topMerchants = groupAndFormatMerchants(merchantSpending)
-    
-    // Category breakdown
+    // Category breakdown (refunds reduce their category's net spending)
     const categorySpending: Record<string, { spent: number; count: number }> = {}
-    transactionsWithType
-      .filter((t: any) => t.amount > 0)
-      .forEach((t: any) => {
-        const category = autoCategorize(t.name || 'Unknown', categoryOverridesMap)
-        if (!categorySpending[category]) categorySpending[category] = { spent: 0, count: 0 }
-        categorySpending[category].spent += Math.abs(Number(t.amount))
-        categorySpending[category].count += 1
-      })
+    expenseTxns.forEach((t: any) => {
+      const category = getTransactionCategory(t)
+      if (!categorySpending[category]) categorySpending[category] = { spent: 0, count: 0 }
+      categorySpending[category].spent += Math.abs(Number(t.amount))
+      categorySpending[category].count += 1
+    })
+    refundTxns.forEach((t: any) => {
+      const category = getTransactionCategory(t)
+      if (categorySpending[category]) categorySpending[category].spent -= Math.abs(Number(t.amount))
+    })
     
     const categoryBreakdown = Object.entries(categorySpending)
+      .filter(([, data]) => data.spent > 0)
       .map(([name, data]) => ({ name, spent: data.spent, count: data.count, income: 0 }))
       .sort((a, b) => b.spent - a.spent)
     
     // Additional time-range analytics
     let additionalAnalytics = {}
-    const expenseTxns = transactionsWithType.filter((t: any) => {
-      if (isExcludedCategory(t)) return false
-      return t.amount > 0
-    })
     
     if (timeRange === 'weekly') {
       const weeklySpendingByDay: Record<string, number> = {}
@@ -172,7 +166,7 @@ export async function GET(request: Request) {
       success: true,
       data: {
         total_spent: totalSpent,
-        transaction_count: transactionsWithType.length,
+        transaction_count: expenseTxns.length,
         total_income: totalIncome,
         net_flow: totalIncome - totalSpent,
         category_breakdown: categoryBreakdown,

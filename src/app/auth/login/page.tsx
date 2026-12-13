@@ -76,14 +76,16 @@ export default function LoginPage() {
         <div className="glass-card py-8 px-6 sm:px-10 animate-fade-in-up stagger-2">
           <form className="space-y-6" onSubmit={handleSubmit}>
             <div>
-              <label htmlFor="accountId" className="block text-xs font-medium text-muted-foreground mb-1.5">
+              <label htmlFor="username" className="block text-xs font-medium text-muted-foreground mb-1.5">
                 Account Number
               </label>
               <input
-                id="accountId"
+                id="username"
+                name="username"
                 type="text"
                 inputMode="numeric"
-                autoComplete="off"
+                autoComplete="username"
+                spellCheck={false}
                 required
                 value={accountId}
                 onChange={(e) => handleAccountInput(e.target.value)}
@@ -103,8 +105,10 @@ export default function LoginPage() {
                 </label>
                 <input
                   id="twoFactorCode"
+                  name="twoFactorCode"
                   type="text"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   required
                   value={twoFactorCode}
                   onChange={(e) => setTwoFactorCode(e.target.value.replace(/\D/g, '').slice(0, 6))}

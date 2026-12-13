@@ -3,7 +3,10 @@
 import { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react'
 import { formatCurrency, formatDate, getTimeCost } from '../utils/formatters'
 import { autoCategorize, CATEGORIES } from '@/lib/utils/autoCategorizer'
+import { classifyTransaction, isNonSpendingCategory } from '@/lib/utils/transactionClassification'
 import MultiSelectDropdown from '../components/MultiSelectDropdown'
+import { estimateTaxes } from '../utils/taxEstimator'
+import { mergeCardPayments, type DisplayTransaction } from '../utils/mergeCardPayments'
 
 const CATEGORY_COLORS: Record<string, string> = {
   'Housing': 'from-blue-500 to-blue-400', 'Utilities': 'from-amber-500 to-amber-400',
@@ -55,13 +58,15 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
   const [accounts, setAccounts] = useState<any[]>([])
   const [merchantOverrides, setMerchantOverrides] = useState<Map<string, string>>(new Map())
   const [monthlyIncome, setMonthlyIncome] = useState(0)
+  const [takeHomePay, setTakeHomePay] = useState(0)
+  const [hoursPerWeek, setHoursPerWeek] = useState(40)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [showAllCategories, setShowAllCategories] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [timeframe, setTimeframe] = useState('all')
-  const [selectedType, setSelectedType] = useState<'all' | 'spending' | 'income'>('all')
+  const [selectedType, setSelectedType] = useState<'all' | 'spending' | 'income' | 'transfers' | 'refunds'>('all')
   const [selectedCategories, setSelectedCategories] = useState<string[]>([])
   const [selectedAccounts, setSelectedAccounts] = useState<string[]>([])
   const [sortBy, setSortBy] = useState('date_desc')
@@ -221,6 +226,8 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
     const cachedOverrides = readCache<Array<{ merchant_name: string; category: string }>>('overrides')
     const cachedStats = readCache<any>('stats_all')
     const cachedIncome = readCache<number>('monthlyIncome')
+    const cachedTakeHome = readCache<number>('takeHomePay')
+    const cachedHours = readCache<number>('hoursPerWeek')
 
     if (cachedAccounts) setAccounts(cachedAccounts)
     if (cachedOverrides) {
@@ -230,6 +237,8 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
     }
     if (cachedStats) setServerStats(cachedStats)
     if (cachedIncome) setMonthlyIncome(cachedIncome)
+    if (cachedTakeHome) setTakeHomePay(cachedTakeHome)
+    if (cachedHours) setHoursPerWeek(cachedHours)
 
     // Then refresh in background
     const fetchData = async () => {
@@ -264,9 +273,28 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
 
         if (settingsRes.ok) {
           const settingsData = await settingsRes.json()
-          const income = settingsData.data?.preferences?.monthlyIncome || 0
+          const prefs = settingsData.data?.preferences || {}
+          const income = prefs.monthlyIncome || 0
+          const hours = prefs.hoursPerWeek || 40
+          const deductions = prefs.deductions || {}
+          const totalDeductions =
+            Number(deductions.retirement || 0) +
+            Number(deductions.healthInsurance || 0) +
+            Number(deductions.hsa || 0) +
+            Number(deductions.dentalVision || 0) +
+            Number(deductions.otherPreTax || 0)
+          let takeHome = Number(prefs.takeHomePay || 0)
+          const zipCode = settingsData.data?.zipCode
+          if (takeHome <= 0 && income > 0 && zipCode) {
+            const estimate = estimateTaxes(income * 12, zipCode)
+            takeHome = Math.max(0, estimate.monthlyTakeHome - totalDeductions)
+          }
           setMonthlyIncome(income)
+          setTakeHomePay(takeHome)
+          setHoursPerWeek(hours)
           writeCache('monthlyIncome', income)
+          writeCache('takeHomePay', takeHome)
+          writeCache('hoursPerWeek', hours)
         }
         
         if (statsRes.ok) {
@@ -309,7 +337,7 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
     return account ? account.name : 'Unknown'
   }
 
-  const isExpense = (tx: any) => tx.amount > 0
+  const isExpense = (tx: any) => classifyTransaction(Number(tx.amount), autoCategorize(tx.name, merchantOverrides), tx.account?.type) === 'expense'
 
   const getCategory = (tx: any) => autoCategorize(tx.name, merchantOverrides)
 
@@ -351,9 +379,11 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
       if (query && !tx.name.toLowerCase().includes(query)) return false
       if (cutoffKey && tx.date.slice(0, 10) < cutoffKey) return false
 
-      const expense = tx.amount > 0
-      if (selectedType === 'spending' && !expense) return false
-      if (selectedType === 'income' && expense) return false
+      const kind = classifyTransaction(Number(tx.amount), getCategory(tx), tx.account?.type)
+      if (selectedType === 'spending' && kind !== 'expense') return false
+      if (selectedType === 'income' && kind !== 'income') return false
+      if (selectedType === 'transfers' && kind !== 'transfer') return false
+      if (selectedType === 'refunds' && kind !== 'refund') return false
 
       if (accountFilter && !accountFilter.has(tx.account_id)) return false
       if (categoryFilter && !categoryFilter.has(getCategory(tx))) return false
@@ -366,34 +396,40 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
     })
   }, [transactions, deferredSearch, deferredMin, deferredMax, getTimeframeCutoff, selectedType, selectedAccounts, selectedCategories, merchantOverrides])
 
+  const mergedTx = useMemo(
+    () => mergeCardPayments(filteredTx, (name) => autoCategorize(name, merchantOverrides)),
+    [filteredTx, merchantOverrides],
+  )
+  const displayTotalCount = hasMore ? totalCount : Math.max(0, totalCount - (filteredTx.length - mergedTx.length))
+
   const sortedTx = useMemo(() => {
-    const copy = [...filteredTx]
+    const copy = [...mergedTx]
     switch (sortBy) {
       case 'date_asc':
-        return copy.sort((a, b) => a.date.localeCompare(b.date))
+        return copy.sort((a, b) => a.tx.date.localeCompare(b.tx.date))
       case 'amount_desc':
-        return copy.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
+        return copy.sort((a, b) => Math.abs(b.tx.amount) - Math.abs(a.tx.amount))
       case 'amount_asc':
-        return copy.sort((a, b) => Math.abs(a.amount) - Math.abs(b.amount))
+        return copy.sort((a, b) => Math.abs(a.tx.amount) - Math.abs(b.tx.amount))
       case 'merchant_asc':
-        return copy.sort((a, b) => a.name.localeCompare(b.name))
+        return copy.sort((a, b) => a.tx.name.localeCompare(b.tx.name))
       case 'merchant_desc':
-        return copy.sort((a, b) => b.name.localeCompare(a.name))
+        return copy.sort((a, b) => b.tx.name.localeCompare(a.tx.name))
       default:
-        return copy.sort((a, b) => b.date.localeCompare(a.date))
+        return copy.sort((a, b) => b.tx.date.localeCompare(a.tx.date))
     }
-  }, [filteredTx, sortBy])
+  }, [mergedTx, sortBy])
 
   const isDateSort = sortBy === 'date_desc' || sortBy === 'date_asc'
 
   const grouped = useMemo(() => {
     if (!isDateSort) return null
-    const map = new Map<string, any[]>()
-    sortedTx.forEach(tx => {
-      const key = tx.date.slice(0, 10)
+    const map = new Map<string, DisplayTransaction[]>()
+    sortedTx.forEach(item => {
+      const key = item.tx.date.slice(0, 10)
       const existing = map.get(key)
-      if (existing) existing.push(tx)
-      else map.set(key, [tx])
+      if (existing) existing.push(item)
+      else map.set(key, [item])
     })
     const dates = Array.from(map.keys()).sort((a, b) =>
       sortBy === 'date_desc' ? b.localeCompare(a) : a.localeCompare(b)
@@ -604,12 +640,15 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
 
   // Build a flat list of tx ids in display order for shift-click range selection
   const flatTxIds = useMemo(() => {
-    if (!grouped) return sortedTx.map(tx => tx.id)
-    return grouped.dates.flatMap(date => (grouped.map.get(date) || []).map(tx => tx.id))
+    const items = grouped
+      ? grouped.dates.flatMap(date => grouped.map.get(date) || [])
+      : sortedTx
+    return items.flatMap(item => item.ids)
   }, [grouped, sortedTx])
 
-  const handleTxClick = (txId: string, e: React.MouseEvent) => {
-    const currentIndex = flatTxIds.indexOf(txId)
+  const handleTxClick = (txIds: string[], e: React.MouseEvent) => {
+    const currentIndex = flatTxIds.indexOf(txIds[0])
+    const allSelected = txIds.every(id => selectedTxIds.has(id))
 
     if (e.shiftKey && lastClickedIndexRef.current >= 0) {
       // Shift-click: select range between last clicked and current
@@ -621,28 +660,19 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
         rangeIds.forEach(id => next.add(id))
         return next
       })
-    } else if (e.ctrlKey || e.metaKey) {
-      // Ctrl/Cmd-click: toggle individual without clearing others
-      setSelectedTxIds(prev => {
-        const next = new Set(prev)
-        if (next.has(txId)) next.delete(txId)
-        else next.add(txId)
-        return next
-      })
     } else {
-      // Plain click on checkbox: toggle individual
+      // Ctrl/Cmd-click toggles without clearing; plain click toggles the item
       setSelectedTxIds(prev => {
         const next = new Set(prev)
-        if (next.has(txId)) next.delete(txId)
-        else next.add(txId)
+        txIds.forEach(id => allSelected ? next.delete(id) : next.add(id))
         return next
       })
     }
     lastClickedIndexRef.current = currentIndex
   }
 
-  const toggleDaySelection = (dayTxs: any[]) => {
-    const dayIds = dayTxs.map(tx => tx.id)
+  const toggleDaySelection = (dayItems: DisplayTransaction[]) => {
+    const dayIds = dayItems.flatMap(item => item.ids)
     const allSelected = dayIds.every(id => selectedTxIds.has(id))
     setSelectedTxIds(prev => {
       const next = new Set(prev)
@@ -661,22 +691,23 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
     }
   }
 
-  const renderTransactionRow = (tx: any) => {
-    const expense = tx.amount > 0
-    const amount = Math.abs(tx.amount)
+  const handleCategoryChange = async (names: string[], newCategory: string) => {
+    for (const name of names) await handleCategoryOverride(name, newCategory)
+  }
+
+  const renderTransactionRow = (item: DisplayTransaction) => {
+    const amount = Math.abs(item.tx.amount)
     return (
       <TransactionRow
-        key={tx.id}
-        tx={tx}
-        expense={expense}
+        key={item.key}
+        item={item}
         amount={amount}
-        category={getCategory(tx)}
-        accountName={getAccountName(tx.account_id)}
-        monthlyIncome={monthlyIncome}
+        timeCostIncome={takeHomePay > 0 ? takeHomePay : monthlyIncome}
+        hoursPerWeek={hoursPerWeek}
         showTimeCost={showTimeCost}
-        selected={selectedTxIds.has(tx.id)}
-        onRowClick={(e) => handleTxClick(tx.id, e)}
-        onCategoryChange={handleCategoryOverride}
+        selected={item.ids.every(id => selectedTxIds.has(id))}
+        onRowClick={(e) => handleTxClick(item.ids, e)}
+        onCategoryChange={handleCategoryChange}
       />
     )
   }
@@ -698,7 +729,7 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-emerald-400">Transactions</h1>
-          <p className="text-sm text-muted-foreground/80 mt-1">{totalCount.toLocaleString()} transactions</p>
+          <p className="text-sm text-muted-foreground/80 mt-1">{displayTotalCount.toLocaleString()} transactions</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select
@@ -910,7 +941,7 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
           />
 
           <div className="flex gap-1 bg-muted/40 p-1 rounded-lg">
-            {(['all', 'spending', 'income'] as const).map(type => (
+            {(['all', 'spending', 'income', 'transfers', 'refunds'] as const).map(type => (
               <button
                 key={type}
                 onClick={() => setSelectedType(type)}
@@ -1059,7 +1090,7 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
             {isDateSort ? (dates.map((date, dateIdx) => {
               const dayTransactions = groupedByDate?.get(date) || []
               const dayLabel = new Date(date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })
-              const dayTotal = dayTransactions.filter(tx => isExpense(tx)).reduce((sum, tx) => sum + Math.abs(tx.amount), 0)
+              const dayTotal = dayTransactions.filter(item => isExpense(item.tx)).reduce((sum, item) => sum + Math.abs(item.tx.amount), 0)
 
               return (
                 <div key={date}>
@@ -1068,7 +1099,7 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
                     <div className="flex items-center gap-3">
                       <input
                         type="checkbox"
-                        checked={dayTransactions.every(tx => selectedTxIds.has(tx.id))}
+                        checked={dayTransactions.every(item => item.ids.every(id => selectedTxIds.has(id)))}
                         onChange={() => toggleDaySelection(dayTransactions)}
                         className="rounded border-border/10 bg-muted text-emerald-500 focus:ring-emerald-500/50"
                       />
@@ -1104,7 +1135,7 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
           )}
           {!hasMore && transactions.length > 0 && (
             <p className="text-center text-sm text-muted-foreground/60">
-              Showing all {totalCount.toLocaleString()} transactions
+              Showing all {displayTotalCount.toLocaleString()} transactions
             </p>
           )}
         </div>
@@ -1115,18 +1146,25 @@ export default function ModernTransactionsClient({ userId }: { userId: string })
 
 // Transaction row with inline category editing + shift/ctrl-click support
 function TransactionRow({
-  tx, expense, amount, category, accountName, monthlyIncome, showTimeCost, selected, onRowClick, onCategoryChange
+  item, amount, timeCostIncome, hoursPerWeek, showTimeCost, selected, onRowClick, onCategoryChange
 }: {
-  tx: any; expense: boolean; amount: number; category: string; accountName: string;
-  monthlyIncome: number; showTimeCost: boolean; selected: boolean;
-  onRowClick: (e: React.MouseEvent) => void; onCategoryChange: (name: string, category: string) => void
+  item: DisplayTransaction; amount: number;
+  timeCostIncome: number; hoursPerWeek: number; showTimeCost: boolean; selected: boolean;
+  onRowClick: (e: React.MouseEvent) => void; onCategoryChange: (names: string[], category: string) => void
 }) {
-  const timeCost = showTimeCost && monthlyIncome > 0 && expense ? getTimeCost(amount, monthlyIncome) : null
+  const tx = item.tx
+  const category = item.category
+  const cardPayment = item.isCardPayment
+  const transfer = !cardPayment && isNonSpendingCategory(category)
+  const kind = classifyTransaction(Number(tx.amount), category, tx.account?.type)
+  const expense = kind === 'expense'
+  const refund = kind === 'refund'
+  const timeCost = showTimeCost && timeCostIncome > 0 && expense ? getTimeCost(amount, timeCostIncome, hoursPerWeek) : null
   const [editing, setEditing] = useState(false)
   const [saved, setSaved] = useState(false)
 
   const handleChange = async (newCat: string) => {
-    await onCategoryChange(tx.name, newCat)
+    await onCategoryChange(item.categoryNames, newCat)
     setEditing(false)
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
@@ -1150,10 +1188,16 @@ function TransactionRow({
             className="rounded border-border/10 bg-muted text-emerald-500 focus:ring-emerald-500/50 flex-shrink-0 pointer-events-none"
           />
           <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
-            expense ? 'bg-rose-500/10' : 'bg-emerald-500/10'
+            cardPayment ? 'bg-orange-500/10' : transfer ? 'bg-blue-500/10' : refund ? 'bg-emerald-500/10' : expense ? 'bg-rose-500/10' : 'bg-emerald-500/10'
           }`}>
-            <svg className={`w-4 h-4 ${expense ? 'text-rose-400' : 'text-emerald-400'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              {expense ? (
+            <svg className={`w-4 h-4 ${cardPayment ? 'text-orange-400' : transfer ? 'text-blue-400' : refund ? 'text-emerald-400' : expense ? 'text-rose-400' : 'text-emerald-400'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              {cardPayment ? (
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+              ) : transfer ? (
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h11m0 0l-3-3m3 3l-3 3M16 17H5m0 0l3 3m-3-3l3-3" />
+              ) : refund ? (
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 14l-4-4m0 0l4-4m-4 4h11a4 4 0 010 8h-1" />
+              ) : expense ? (
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
               ) : (
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1" />
@@ -1162,9 +1206,9 @@ function TransactionRow({
           </div>
 
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-foreground truncate">{tx.name}</p>
+            <p className="text-sm font-medium text-foreground truncate">{item.displayName}</p>
             <div className="flex items-center gap-2 mt-0.5">
-              <span className="text-xs text-muted-foreground/80">{accountName}</span>
+              <span className="text-xs text-muted-foreground/80">{item.accountLabel}</span>
               <span className="text-muted-foreground/50">|</span>
               {editing ? (
                 <select
@@ -1182,7 +1226,7 @@ function TransactionRow({
               ) : (
                 <button
                   onClick={() => setEditing(true)}
-                  className="text-xs text-muted-foreground/80 hover:text-emerald-400 transition-colors"
+                  className={`text-xs hover:text-emerald-400 transition-colors ${cardPayment ? 'text-orange-400/80' : 'text-muted-foreground/80'}`}
                 >
                   {saved ? (
                     <span className="text-emerald-400">Saved!</span>
@@ -1197,9 +1241,9 @@ function TransactionRow({
 
         <div className="pl-12 text-right sm:pl-0">
           <p className={`text-sm font-semibold tabular-nums ${
-            expense ? 'text-rose-400' : 'text-emerald-400'
+            cardPayment ? 'text-orange-400' : transfer ? 'text-muted-foreground' : refund ? 'text-emerald-400' : expense ? 'text-rose-400' : 'text-emerald-400'
           }`}>
-            {expense ? '-' : '+'}{formatCurrency(amount)}
+            {cardPayment ? '⇄ ' : transfer ? '⇄ ' : refund ? '↩ ' : expense ? '-' : '+'}{formatCurrency(amount)}
           </p>
           {timeCost && (
             <p className="text-[0.625rem] text-muted-foreground/60 mt-0.5">{timeCost.label}</p>

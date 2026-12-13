@@ -3,6 +3,7 @@ import { getCurrentUserId } from '@/lib/auth/utils'
 import { getDb, sqlPlaceholders } from '@/lib/db/client'
 import { autoCategorize } from '@/lib/utils/autoCategorizer'
 import type { Transaction, BankAccount } from '@/lib/db/types'
+import { classifyTransaction } from '@/lib/utils/transactionClassification'
 
 const SORT_ORDER: Record<string, string> = {
   date_desc: 'date DESC, id DESC',
@@ -79,11 +80,6 @@ export async function GET(request: Request) {
       conditions.push('ABS(amount) <= ?')
       params.push(Number(maxAmount))
     }
-    if (type === 'spending') {
-      conditions.push('amount > 0')
-    } else if (type === 'income') {
-      conditions.push('amount < 0')
-    }
 
     const where = conditions.join(' AND ')
     const orderBy = SORT_ORDER[sort] || SORT_ORDER.date_desc
@@ -91,7 +87,7 @@ export async function GET(request: Request) {
     let rows: Transaction[]
     let totalCount: number
 
-    if (categories.length > 0) {
+    if (categories.length > 0 || type === 'spending' || type === 'income' || type === 'transfers' || type === 'refunds') {
       const allRows = await db.prepare(
         `SELECT * FROM transactions WHERE ${where} ORDER BY ${orderBy}`
       ).bind(...params).all<Transaction>()
@@ -104,9 +100,19 @@ export async function GET(request: Request) {
         overrides.results.map(override => [override.merchant_name, override.category]),
       )
       const categorySet = new Set(categories)
-      const filtered = allRows.results.filter(transaction =>
-        categorySet.has(autoCategorize(transaction.name || 'Unknown', overrideMap)),
-      )
+      const filtered = allRows.results.filter(transaction => {
+        const category = autoCategorize(transaction.name || 'Unknown', overrideMap)
+        if (categorySet.size > 0 && !categorySet.has(category)) return false
+        if (type === 'spending' || type === 'income' || type === 'transfers' || type === 'refunds') {
+          const accountType = accountMap.get(transaction.account_id)?.type
+          const kind = classifyTransaction(Number(transaction.amount), category, accountType)
+          if (type === 'spending' && kind !== 'expense') return false
+          if (type === 'income' && kind !== 'income') return false
+          if (type === 'transfers' && kind !== 'transfer') return false
+          if (type === 'refunds' && kind !== 'refund') return false
+        }
+        return true
+      })
 
       totalCount = filtered.length
       rows = filtered.slice(offset, offset + limit)

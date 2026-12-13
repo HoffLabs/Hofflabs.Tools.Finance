@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { formatCurrency } from '../utils/formatters'
+import { autoCategorize } from '@/lib/utils/autoCategorizer'
+import { classifyTransaction } from '@/lib/utils/transactionClassification'
 
 export interface AlertTransaction {
   name: string
@@ -33,7 +35,7 @@ function computeAlerts(transactions: AlertTransaction[]): TransactionAlert[] {
   const result: TransactionAlert[] = []
   if (!transactions.length) return result
 
-  const expenses = transactions.filter(tx => tx.amount > 0)
+  const expenses = transactions.filter(tx => classifyTransaction(Number(tx.amount), autoCategorize(tx.name || 'Unknown')) === 'expense')
   const amounts = expenses.map(tx => Math.abs(tx.amount))
   const avg = amounts.reduce((sum, amount) => sum + amount, 0) / (amounts.length || 1)
   const stdDev = Math.sqrt(amounts.reduce((sum, amount) => sum + Math.pow(amount - avg, 2), 0) / (amounts.length || 1))

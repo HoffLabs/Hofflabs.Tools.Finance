@@ -1,0 +1,41 @@
+# Deploy target on TrueNAS:
+#   /mnt/AppNVMe/custom-apps/finance-monitor/compose.yaml
+#
+# Image is loaded by scripts/deploy-to-nas.sh as finance-monitor:local.
+services:
+  finance-monitor:
+    image: finance-monitor:local
+    container_name: finance-monitor
+    restart: unless-stopped
+    # Traefik terminates TLS on the LAN; cloudflared reaches the container by
+    # name over the shared tunnel network. The plaintext port stays loopback-only.
+    ports:
+      - '127.0.0.1:4521:3000'
+    environment:
+      NODE_ENV: production
+      PLAID_ENV: production
+      SESSION_COOKIE_NAME: finance_monitor_session
+      NEXTAUTH_URL: https://finance.hoff.gg
+    env_file:
+      - /mnt/AppNVMe/custom-apps/finance-monitor/.env
+    volumes:
+      # Persisted local D1 state, including the real finance database.
+      - /mnt/AppNVMe/custom-apps/finance-monitor/data/.wrangler:/app/.wrangler
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+    networks:
+      - default
+      - cloudflared
+
+networks:
+  cloudflared:
+    external: true
+    name: ix-cloudflared_default

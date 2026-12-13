@@ -16,6 +16,8 @@ export const CATEGORY_RULES: Record<string, string[]> = {
     'card payment', 'autopay payment', 'online payment', 'payment thank you',
     'payment received', 'web payment', 'automatic payment', 'payment - thank',
     'internet payment', 'recurring payment', 'epayment', 'bill pay',
+    'pymt', 'online pymt', 'gsbank', 'applecard', 'cardmember',
+    'payment from checking', 'payment to card',
   ],
   'Housing': [
     'mortgage', 'rent', 'hoa', 'property', 'real estate', 'apartment',
@@ -101,6 +103,7 @@ export const CATEGORY_RULES: Record<string, string[]> = {
     'transfer', 'zelle', 'venmo', 'paypal', 'cash app', 'wire',
     'ach', 'adj redist', 'adjustment', 'internal transfer',
     'online transfer', 'funds transfer', 'account transfer',
+    'transfer ref', 'transfer to', 'transfer from', 'payment transfer',
   ],
   'Loan Payment': [
     'loan', 'auto loan', 'car loan', 'car payment', 'vehicle payment',
@@ -114,6 +117,7 @@ export const CATEGORY_RULES: Record<string, string[]> = {
   'Income': [
     'payroll', 'salary', 'direct deposit', 'direct dep', 'paycheck',
     'employer', 'wages', 'income', 'bonus', 'commission',
+    'mobile deposit', 'atm cash deposit', 'cash deposit', 'check deposit',
   ],
   'Investments': [
     'investment', 'stock', 'brokerage', 'dividend', 'capital gain',
