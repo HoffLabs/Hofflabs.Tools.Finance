@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { getCurrentUserId } from '@/lib/auth/utils'
 import { getDb, sqlPlaceholders } from '@/lib/db/client'
 import type { BankAccount } from '@/lib/db/types'
+import { createD1Sql } from '@/lib/trading/d1'
+import { deleteUserTradingStatements, ensureTradingSchema } from '@/lib/trading/repository'
 
 export async function DELETE() {
   try {
@@ -35,6 +37,9 @@ export async function DELETE() {
     await db.prepare('DELETE FROM merchant_categories WHERE user_id = ?').bind(userId).run()
     await db.prepare('DELETE FROM ai_summaries WHERE user_id = ?').bind(userId).run()
     await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId).run()
+    const trading = createD1Sql(db)
+    await ensureTradingSchema(trading)
+    await trading.batch(deleteUserTradingStatements(userId))
     await db.prepare('DELETE FROM users WHERE id = ?').bind(userId).run()
     
     return NextResponse.json(
